@@ -26,13 +26,13 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
-use Tests\Traits\SignsIn;
 
 class CreateInvoiceForStudentTest extends TestCase
 {
     use RefreshDatabase;
-    use SignsIn;
     use WithFaker;
+
+    protected bool $signIn = true;
 
     protected function setUp(): void
     {
