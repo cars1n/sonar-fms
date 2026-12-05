@@ -1,6 +1,6 @@
 # Sonar FMS
 
-PHP 8.6.0 or newer in the 8.6 series is used for local development, Jenkins, web requests, Horizon, and scheduled commands. Node.js 22 is used to build assets.
+PHP 8.6.0 or newer in the 8.6 series is used for local development, Jenkins, web requests, Horizon, and scheduled commands. Node.js 22.12 or newer in the 22 series is used to build assets.
 
 ## Local verification
 

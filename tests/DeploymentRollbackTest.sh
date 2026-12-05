@@ -22,8 +22,11 @@ case "$name" in
     php8.5|php8.6)
         [[ ${2:-} != "${DEPLOY_TEST_FAILURE:-none}" ]] || exit 23
         ;;
-    crontab) echo "* * * * * cd $DEPLOY_TEST_BASE/live && $DEPLOY_TEST_BASE/live/.runtime/cli artisan schedule:run" ;;
-    systemctl|sleep) ;;
+    crontab) echo "* * * * * cd $DEPLOY_TEST_BASE/live && ./.runtime/cli artisan schedule:run" ;;
+    systemctl)
+        if [[ ${DEPLOY_TEST_FAILURE:-} == old:fpm && $* == 'is-active --quiet php8.5-fpm' ]]; then exit 23; fi
+        ;;
+    sleep) ;;
     supervisorctl)
         case "${1:-}" in
             pid)
@@ -66,6 +69,7 @@ case "$name" in
         esac
         ;;
     curl)
+        [[ ${DEPLOY_TEST_FAILURE:-} != origin:login || $* != */login* ]] || exit 23
         if [[ $* == *release-revision.txt* ]]; then echo "$DEPLOY_TEST_REVISION"; fi
         ;;
     *) exit 99 ;;
@@ -86,7 +90,7 @@ for version in ("8.5", "8.6"):
         server.bind(f"{sys.argv[1]}/php{version}-fpm.sock")
 PYTEST
 revision=0123456789012345678901234567890123456789
-for failure in migrate:status view:cache horizon:terminate worker:stale worker:unhealthy worker:starting worker:draining worker:unqualified none; do
+for failure in old:fpm origin:login migrate:status view:cache horizon:terminate worker:stale worker:unhealthy worker:starting worker:draining worker:unqualified none; do
     case_dir="$scratch/${failure/:/_}"
     base="$case_dir/site"
     mkdir -p "$base/releases/previous" "$base/storage" "$case_dir/home" "$case_dir/payload/public"
@@ -123,7 +127,7 @@ for failure in migrate:status view:cache horizon:terminate worker:stale worker:u
         [[ $result == "$expected_result" ]]
         [[ $(readlink -f "$base/live") == "$base/releases/previous" ]]
         [[ $(readlink -e "$base/live/.runtime/cli") == "$bin/php8.5" ]]
-        if [[ $failure == migrate:status ]]; then
+        if [[ $failure == migrate:status || $failure == old:fpm ]]; then
             ! grep -q '^supervisorctl restart ' "$case_dir/calls.log"
             ! grep -q 'Deployment failed; restoring' "$case_dir/output.log"
         else

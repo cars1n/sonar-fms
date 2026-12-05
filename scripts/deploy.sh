@@ -12,13 +12,16 @@ test -f "$archive"
 # The web, Horizon and scheduler configuration all resolve through this release pointer.
 nginx_site=/etc/nginx/sites-enabled/invoices.ldiglobal.org
 worker_conf=/etc/supervisor/conf.d/sonar-fms-worker.conf
-grep -Fq "fastcgi_pass unix:$base/live/.runtime/fpm.sock;" "$nginx_site"
+active_sockets=$(awk '$1=="fastcgi_pass" { print $2 }' "$nginx_site" | sort -u)
+test "$active_sockets" = "unix:$base/live/.runtime/fpm.sock;"
 grep -Fxq "command=$base/live/.runtime/cli $base/live/artisan horizon" "$worker_conf"
-sudo -n crontab -u www-data -l | grep -F "cd $base/live && $base/live/.runtime/cli artisan schedule:run" | grep -Eq '^[[:space:]]*[^#[:space:]]'
+sudo -n crontab -u www-data -l | grep -F "cd $base/live && ./.runtime/cli artisan schedule:run" | grep -Eq '^[[:space:]]*[^#[:space:]]'
 previous_cli=$(readlink -e "$previous/.runtime/cli")
 case "$previous_cli" in /usr/bin/php8.5|/usr/bin/php8.6) ;; *) echo 'Missing rollback runtime'; exit 1;; esac
 previous_fpm="${previous_cli##*/}-fpm"
 test "$(readlink -e "$previous/.runtime/fpm.sock")" = "/run/php/$previous_fpm.sock"
+test -S "$previous/.runtime/fpm.sock"
+sudo -n systemctl is-active --quiet "$previous_fpm"
 test -x /usr/bin/php8.6
 test -S /run/php/php8.6-fpm.sock
 sudo -n systemctl is-active --quiet php8.6-fpm
@@ -56,6 +59,11 @@ trap rollback ERR
 sudo -n ln -s "$release" "$base/live.next"
 sudo -n mv -Tf "$base/live.next" "$base/live"
 sudo -n systemctl reload php8.6-fpm
+verify_origin() {
+    curl --max-time 15 -kfsS --resolve invoices.lifepluslearning.com:443:127.0.0.1 https://invoices.lifepluslearning.com/login -o /dev/null
+    test "$(curl --max-time 15 -kfsS --resolve invoices.lifepluslearning.com:443:127.0.0.1 https://invoices.lifepluslearning.com/release-revision.txt)" = "$revision"
+}
+verify_origin
 artisan view:cache
 worker_status=$(sudo -n supervisorctl status 'sonar-fms-worker:*')
 worker_process=${worker_status%%[[:space:]]*}
@@ -77,8 +85,7 @@ wait_for_worker() {
     return 1
 }
 wait_for_worker
-curl -kfsS --resolve invoices.lifepluslearning.com:443:127.0.0.1 https://invoices.lifepluslearning.com/login -o /dev/null
-test "$(curl -kfsS --resolve invoices.lifepluslearning.com:443:127.0.0.1 https://invoices.lifepluslearning.com/release-revision.txt)" = "$revision"
+verify_origin
 trap - ERR
 rm -f "$archive"
 echo "DEPLOYED $revision using $(/usr/bin/php8.6 -r 'echo PHP_VERSION;')"
