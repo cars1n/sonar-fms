@@ -29,6 +29,9 @@ case "$name" in
     sleep) ;;
     supervisorctl)
         case "${1:-}" in
+            reread)
+                if [[ ${DEPLOY_TEST_FAILURE:-} == worker:config ]]; then echo 'sonar-fms-worker: changed'; fi
+                ;;
             pid)
                 expected_process=sonar-fms-worker:sonar-fms-worker_00
                 [[ ${DEPLOY_TEST_FAILURE:-} != worker:unqualified ]] || expected_process=sonar-fms-worker
@@ -90,7 +93,7 @@ for version in ("8.5", "8.6"):
         server.bind(f"{sys.argv[1]}/php{version}-fpm.sock")
 PYTEST
 revision=0123456789012345678901234567890123456789
-for failure in old:fpm origin:login migrate:status view:cache horizon:terminate worker:stale worker:unhealthy worker:starting worker:draining worker:unqualified none; do
+for failure in worker:config old:fpm origin:login migrate:status view:cache horizon:terminate worker:stale worker:unhealthy worker:starting worker:draining worker:unqualified none; do
     case_dir="$scratch/${failure/:/_}"
     base="$case_dir/site"
     mkdir -p "$base/releases/previous" "$base/storage" "$case_dir/home" "$case_dir/payload/public"
@@ -127,9 +130,12 @@ for failure in old:fpm origin:login migrate:status view:cache horizon:terminate 
         [[ $result == "$expected_result" ]]
         [[ $(readlink -f "$base/live") == "$base/releases/previous" ]]
         [[ $(readlink -e "$base/live/.runtime/cli") == "$bin/php8.5" ]]
-        if [[ $failure == migrate:status || $failure == old:fpm ]]; then
+        if [[ $failure == migrate:status || $failure == old:fpm || $failure == worker:config ]]; then
             ! grep -q '^supervisorctl restart ' "$case_dir/calls.log"
             ! grep -q 'Deployment failed; restoring' "$case_dir/output.log"
+        elif [[ $failure == origin:login || $failure == view:cache ]]; then
+            ! grep -q '^supervisorctl restart ' "$case_dir/calls.log"
+            grep -q 'Deployment failed; restoring' "$case_dir/output.log"
         else
             [[ $(grep -c '^supervisorctl restart ' "$case_dir/calls.log") == 1 ]]
             grep -q 'Deployment failed; restoring' "$case_dir/output.log"

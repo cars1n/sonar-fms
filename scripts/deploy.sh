@@ -15,6 +15,11 @@ worker_conf=/etc/supervisor/conf.d/sonar-fms-worker.conf
 active_sockets=$(awk '$1=="fastcgi_pass" { print $2 }' "$nginx_site" | sort -u)
 test "$active_sockets" = "unix:$base/live/.runtime/fpm.sock;"
 grep -Fxq "command=$base/live/.runtime/cli $base/live/artisan horizon" "$worker_conf"
+pending_supervisor_changes=$(sudo -n supervisorctl reread)
+if grep -Eq '^sonar-fms-worker: (changed|available|disappeared)' <<< "$pending_supervisor_changes"; then
+    echo 'Load the new Invoices worker configuration before deploying'
+    exit 1
+fi
 sudo -n crontab -u www-data -l | grep -F "cd $base/live && ./.runtime/cli artisan schedule:run" | grep -Eq '^[[:space:]]*[^#[:space:]]'
 previous_cli=$(readlink -e "$previous/.runtime/cli")
 case "$previous_cli" in /usr/bin/php8.5|/usr/bin/php8.6) ;; *) echo 'Missing rollback runtime'; exit 1;; esac
@@ -47,13 +52,16 @@ artisan route:cache
 # Views use persistent storage, so warm them only after switching releases.
 artisan storage:link
 
+replacing_worker=false
 rollback() {
     trap - ERR
     echo "Deployment failed; restoring $previous"
     sudo -n ln -s "$previous" "$base/live.rollback"
     sudo -n mv -Tf "$base/live.rollback" "$base/live"
     sudo -n systemctl reload "$previous_fpm"
-    sudo -n supervisorctl restart 'sonar-fms-worker:*'
+    if [[ $replacing_worker == true ]]; then
+        sudo -n supervisorctl restart 'sonar-fms-worker:*'
+    fi
 }
 trap rollback ERR
 sudo -n ln -s "$release" "$base/live.next"
@@ -68,6 +76,7 @@ artisan view:cache
 worker_status=$(sudo -n supervisorctl status 'sonar-fms-worker:*')
 worker_process=${worker_status%%[[:space:]]*}
 previous_worker_pid=$(sudo -n supervisorctl pid "$worker_process")
+replacing_worker=true
 artisan horizon:terminate
 wait_for_worker() {
     local status pid attempt
