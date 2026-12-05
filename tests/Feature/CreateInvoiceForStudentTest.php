@@ -34,6 +34,14 @@ class CreateInvoiceForStudentTest extends TestCase
     use SignsIn;
     use WithFaker;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Keep the request and assertions on the same clock when a minute rolls over.
+        $this->freezeTime();
+    }
+
     protected function getTestRequest($data = []): CreateInvoiceRequest
     {
         $request = new CreateInvoiceRequest([], $data);
