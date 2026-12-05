@@ -9,7 +9,7 @@ dotenv.config()
 export default defineConfig(({ command }) => ({
   resolve: {
     alias: {
-      axios: path.resolve(__dirname, 'node_modules/axios/dist/axios.js'),
+      axios: path.resolve(import.meta.dirname, 'node_modules/axios/dist/axios.js'),
     }
   },
   plugins: [

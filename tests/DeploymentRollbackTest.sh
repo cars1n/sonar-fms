@@ -19,9 +19,10 @@ case "$name" in
         [[ ${1:-} != chown ]] || exit 0
         exec "$@"
         ;;
-    php8.5)
+    php8.5|php8.6)
         [[ ${2:-} != "${DEPLOY_TEST_FAILURE:-none}" ]] || exit 23
         ;;
+    crontab) echo "* * * * * cd $DEPLOY_TEST_BASE/live && $DEPLOY_TEST_BASE/live/.runtime/cli artisan schedule:run" ;;
     systemctl|sleep) ;;
     supervisorctl)
         case "${1:-}" in
@@ -71,38 +72,57 @@ case "$name" in
 esac
 MOCK
 chmod +x "$bin/mock"
-for name in hostname sudo php8.5 systemctl sleep supervisorctl curl; do
+for name in hostname sudo php8.5 php8.6 crontab systemctl sleep supervisorctl curl; do
     ln -s mock "$bin/$name"
 done
 
+cp -L --remove-destination "$bin/mock" "$bin/php8.5"
+cp -L --remove-destination "$bin/mock" "$bin/php8.6"
+mkdir "$scratch/run"
+python3 - "$scratch/run" <<'PYTEST'
+import socket, sys
+for version in ("8.5", "8.6"):
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(f"{sys.argv[1]}/php{version}-fpm.sock")
+PYTEST
 revision=0123456789012345678901234567890123456789
 for failure in migrate:status view:cache horizon:terminate worker:stale worker:unhealthy worker:starting worker:draining worker:unqualified none; do
     case_dir="$scratch/${failure/:/_}"
     base="$case_dir/site"
     mkdir -p "$base/releases/previous" "$base/storage" "$case_dir/home" "$case_dir/payload/public"
+    mkdir "$base/releases/previous/.runtime"
+    ln -s "$bin/php8.5" "$base/releases/previous/.runtime/cli"
+    ln -s "$scratch/run/php8.5-fpm.sock" "$base/releases/previous/.runtime/fpm.sock"
+    echo "fastcgi_pass unix:$base/live/.runtime/fpm.sock;" > "$case_dir/nginx.conf"
+    echo "command=$base/live/.runtime/cli $base/live/artisan horizon" > "$case_dir/worker.conf"
     touch "$base/.env"
     ln -s "$base/releases/previous" "$base/live"
     printf '%s\n' "$revision" > "$case_dir/payload/public/release-revision.txt"
     tar -czf "$case_dir/home/site.tar.gz" -C "$case_dir/payload" .
     # Keep deployment control flow; redirect host paths and shorten timeout iterations.
     sed -e "s|^base=/var/www/invoices.ldiglobal.org$|base='$base'|" \
-        -e "s|/usr/bin/php8.5|$bin/php8.5|g" \
+        -e "s|^nginx_site=.*|nginx_site='$case_dir/nginx.conf'|" \
+        -e "s|^worker_conf=.*|worker_conf='$case_dir/worker.conf'|" \
+        -e "s|/usr/bin/php8|$bin/php8|g" \
+        -e "s|/run/php/|$scratch/run/|g" \
         -e 's/attempt < 1850/attempt < 3/' \
         "$repo/scripts/deploy.sh" > "$case_dir/deploy.sh"
     result=0
     HOME="$case_dir/home" PATH="$bin:$PATH" DEPLOY_TEST_CALLS="$case_dir/calls.log" \
-        DEPLOY_TEST_FAILURE="$failure" DEPLOY_TEST_REVISION="$revision" \
+        DEPLOY_TEST_BASE="$base" DEPLOY_TEST_FAILURE="$failure" DEPLOY_TEST_REVISION="$revision" \
         bash "$case_dir/deploy.sh" "$revision" > "$case_dir/output.log" 2>&1 || result=$?
     if [[ $failure == none || $failure == worker:starting || $failure == worker:draining || $failure == worker:unqualified ]]; then
         [[ $result == 0 ]]
         [[ $(readlink -f "$base/live") != "$base/releases/previous" ]]
         [[ $(cat "$base/live/public/release-revision.txt") == "$revision" ]]
+        [[ $(readlink -e "$base/live/.runtime/cli") == "$bin/php8.6" ]]
         ! grep -q 'Deployment failed' "$case_dir/output.log"
     else
         expected_result=23
         [[ $failure != worker:* ]] || expected_result=1
         [[ $result == "$expected_result" ]]
         [[ $(readlink -f "$base/live") == "$base/releases/previous" ]]
+        [[ $(readlink -e "$base/live/.runtime/cli") == "$bin/php8.5" ]]
         if [[ $failure == migrate:status ]]; then
             ! grep -q '^supervisorctl restart ' "$case_dir/calls.log"
             ! grep -q 'Deployment failed; restoring' "$case_dir/output.log"

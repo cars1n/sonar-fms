@@ -11,10 +11,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Setup PHP 8.5
+      - name: Setup PHP 8.6
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
+          php-version: '8.6'
           extensions: bcmath, bz2, curl, gd, intl, mbstring, pcntl, pdo_pgsql, pgsql, redis, zip
           coverage: none
       - name: Set output

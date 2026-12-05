@@ -1,10 +1,10 @@
 # Sonar FMS
 
-PHP 8.5.12 or newer in the 8.5 series is used for local development, Jenkins, web requests, Horizon, and scheduled commands. Node.js 22 is used to build assets.
+PHP 8.6.0 or newer in the 8.6 series is used for local development, Jenkins, web requests, Horizon, and scheduled commands. Node.js 22 is used to build assets.
 
 ## Local verification
 
-Start the managed workspace with `dev-workspace up sonar-fms`. Its PHP 8.5 image includes PostgreSQL, Redis, Intl, spreadsheet extensions, Chromium, and Puppeteer support. Use the manager's Composer, npm, artisan, and exec wrappers.
+Start the managed workspace with `dev-workspace up sonar-fms`. Its PHP 8.6 image includes PostgreSQL, Redis, Intl, spreadsheet extensions, Chromium, and Puppeteer support. Use the manager's Composer, npm, artisan, and exec wrappers.
 
 Copy `.env.testing.example` to `.env.testing` for disposable tests. The test database must be named `fms_test`; the suite refreshes it. Run dependency installation, `composer check-platform-reqs`, `npm ci`, `npm run build`, and `vendor/bin/phpunit` inside the workspace. Use test credentials and mocked integrations only.
 
@@ -20,8 +20,8 @@ The Jenkins job `invoices.lifepluslearning.com` loads `Jenkinsfile` from `https:
 
 The pipeline builds `Dockerfile.ci`, installs locked dependencies without ignoring platform requirements, builds assets with Node 22, and runs the complete PHP suite against a disposable PostgreSQL database. It then removes development dependencies, archives the release with its Git revision, and deploys to `invoices` (`10.100.1.145`) using the existing `gholle` Jenkins SSH credential. The SSH host key is pinned to the key verified through the managed production connection.
 
-`scripts/deploy.sh` prepares a release under `/var/www/invoices.ldiglobal.org/releases`, links persistent environment and storage paths, and verifies Composer's platform check and that no migrations are pending before atomically updating `live`. It reloads PHP 8.5 FPM, restarts Horizon gracefully, and checks the login route and release revision. A failure after switching restores the previous release. Previous releases are retained. Database migrations require a separate, reviewed deployment change.
+`scripts/deploy.sh` prepares a release under `/var/www/invoices.ldiglobal.org/releases`, links persistent environment and storage paths, and verifies Composer's platform check and that no migrations are pending before atomically updating `live`. It reloads PHP 8.6 FPM, restarts Horizon gracefully, and checks the login route and release revision. A failure after switching restores the previous release. Previous releases are retained. Database migrations require a separate, reviewed deployment change.
 
-Production Nginx must use `/run/php/php8.5-fpm.sock`. Supervisor runs `/usr/bin/php8.5 /var/www/invoices.ldiglobal.org/live/artisan horizon` as `www-data`; the `www-data` scheduler uses `/usr/bin/php8.5 artisan schedule:run`. Keep the CLI alternative on `/usr/bin/php8.5`.
+Production Nginx uses `/var/www/invoices.ldiglobal.org/live/.runtime/fpm.sock`. Supervisor and the application scheduler run PHP through `/var/www/invoices.ldiglobal.org/live/.runtime/cli`. Each release selects its own PHP executable and FPM socket. Before the first PHP 8.6 deployment, provision both runtimes, configure these three consumers and verify the existing release still selects PHP 8.5.
 
-To roll back application code, atomically repoint `live` to a retained, PHP 8.5 compatible release, reload `php8.5-fpm`, and restart `sonar-fms-worker`. Server configuration backups are kept outside the application tree.
+To roll back, atomically repoint `live` to its retained previous release with a verified runtime selector, reload its FPM service, restart Horizon and verify the login page and revision. Server configuration backups stay outside the application tree.

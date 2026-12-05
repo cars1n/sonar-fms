@@ -22,7 +22,7 @@ pipeline {
                 checkout scm
                 script {
                     env.RELEASE_REVISION = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
-                    env.PHP_IMAGE = "sonar-fms-php85:${env.BUILD_NUMBER}"
+                    env.PHP_IMAGE = "sonar-fms-php86:${env.BUILD_NUMBER}"
                     docker.build(env.PHP_IMAGE, '-f Dockerfile.ci .')
                 }
             }
@@ -40,7 +40,7 @@ pipeline {
                 }
             }
         }
-        stage('PHP 8.5 tests') {
+        stage('PHP 8.6 tests') {
             steps {
                 script {
                     docker.image('postgres:17-alpine').withRun('-e POSTGRES_USER=sail -e POSTGRES_PASSWORD=testing -e POSTGRES_DB=fms_test') { db ->

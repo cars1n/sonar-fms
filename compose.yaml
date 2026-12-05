@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.ci
-    image: sonar-fms-php85-local/app
+    image: sonar-fms-php86-local/app
     dns:
       - '1.1.1.2'
     extra_hosts:

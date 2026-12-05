@@ -2,17 +2,25 @@
 
 namespace App\Traits;
 
-use GrantHolle\Http\Resources\Traits\HasResource as DetectsResource;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Collection;
+use LogicException;
 
 trait HasResource
 {
-    use DetectsResource;
-
-    public function toResource(?string $resourceClass = null): JsonResource
+    /**
+     * Resolve the model's Laravel API resource, including for an empty collection.
+     */
+    public static function resource($value): JsonResource
     {
-        return $resourceClass === null
-            ? static::resource($this)
-            : $resourceClass::make($this);
+        foreach (static::guessResourceName() as $resource) {
+            if (class_exists($resource)) {
+                return $value instanceof Collection
+                    ? $resource::collection($value)
+                    : $resource::make($value);
+            }
+        }
+
+        throw new LogicException('No API resource found for '.static::class);
     }
 }

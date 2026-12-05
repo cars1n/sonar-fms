@@ -32,4 +32,12 @@ class ResourceResolutionTest extends TestCase
         $this->assertSame(UserResource::class, $resource->collects);
         $this->assertSame($user, $resource->collection->first()->resource);
     }
+
+    public function test_an_empty_collection_keeps_its_model_resource_class(): void
+    {
+        $resource = User::resource(collect());
+
+        $this->assertSame(UserResource::class, $resource->collects);
+        $this->assertTrue($resource->collection->isEmpty());
+    }
 }
