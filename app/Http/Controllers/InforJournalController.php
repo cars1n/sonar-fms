@@ -87,9 +87,10 @@ class InforJournalController extends Controller
 
     private function paymentJournals(School $school, Carbon $start, Carbon $end, array $settings): iterable
     {
+        // Use the recorded calendar date shown in Sonar, including date-only payments.
         $payments = $school->invoicePayments()->whereNull('parent_uuid')->where('amount', '>', 0)
-            ->where('paid_at', '>=', $start->copy()->setTimezone(config('app.timezone')))
-            ->where('paid_at', '<', $end->copy()->setTimezone(config('app.timezone')))
+            ->where('paid_at', '>=', $start->toDateString())
+            ->where('paid_at', '<', $end->toDateString())
             ->whereHas('invoice', fn ($invoice) => $invoice->where('school_id', $school->id))
             ->with([
                 'invoice.student',
@@ -100,8 +101,7 @@ class InforJournalController extends Controller
             ])->lazyById(200, 'uuid');
 
         foreach ($payments as $payment) {
-            $date = $payment->paid_at->copy()->setTimezone($school->timezone);
-            yield InforJournal::forPayment($payment, $date, $school->currency->code, $settings);
+            yield InforJournal::forPayment($payment, $payment->paid_at, $school->currency->code, $settings);
         }
     }
 }

@@ -61,27 +61,32 @@ class InforJournalTest extends TestCase
         $this->assertSame($payload, $this->getJson($url)->assertOk()->streamedContent());
     }
 
-    public function test_downloads_school_collections_with_local_month_boundaries_and_combined_allocations(): void
+    public function test_downloads_collections_by_recorded_payment_date_with_combined_allocations(): void
     {
         $this->assignPermission('view', InvoicePayment::class);
         $method = PaymentMethod::factory()->create();
-        $this->school->update(['infor_settings' => $this->settings(['payment_accounts' => [$method->id => '1013']])]);
+        $this->school->update([
+            'timezone' => 'America/New_York',
+            'infor_settings' => $this->settings(['payment_accounts' => [$method->id => '1013']]),
+        ]);
 
         $invoice = $this->invoice('001');
         $parent = $this->invoice('002', null, ['is_parent' => true, 'student_uuid' => null]);
         $child = $this->invoice('003', null, ['parent_uuid' => $parent->uuid]);
-        $this->payment($invoice, 10050, '2024-07-31 16:00:00', ['payment_method_id' => $method->id]);
+        $lastInvoice = $this->invoice('004');
+        $this->payment($invoice, 10050, '2024-08-01', ['payment_method_id' => $method->id]);
         $payment = $this->payment($parent, 25050, '2024-08-15 00:00:00');
         $this->payment($child, 25050, '2024-08-15 00:00:00', ['parent_uuid' => $payment->uuid]);
-        $this->payment($invoice, 100, '2024-08-31 16:00:00');
-        $this->payment($invoice, 200, '2024-07-31 15:59:59');
+        $this->payment($lastInvoice, 100, '2024-08-31 23:59:59');
+        $this->payment($invoice, 200, '2024-07-31 23:59:59');
+        $this->payment($invoice, 400, '2024-09-01');
         $this->payment($invoice, 300, '2024-08-15 00:00:00', ['school_id' => $this->otherSchoolId()]);
 
         $response = $this->getJson(route('payments.infor', ['month' => '2024-08']))
             ->assertOk()->assertDownload('infor-ABC-collections-2024-08.xml');
         $xml = simplexml_load_string($response->streamedContent());
         $groups = $this->journals($xml);
-        $this->assertCount(2, $groups);
+        $this->assertCount(3, $groups);
         $byStudent = collect($groups)->keyBy(fn (array $lines) => (string) $lines[1]->AnalysisCode7);
         $first = $byStudent['DEMO001'];
         $combined = $byStudent['DEMO003'];
@@ -89,6 +94,7 @@ class InforJournalTest extends TestCase
         $this->assertSame(['1010', '1116'], $this->values($combined, 'AccountCode'));
         $this->assertSame(['250.50', '-250.50'], $this->values($combined, 'TransactionAmount'));
         $this->assertSame('01082024', (string) $first[0]->TransactionDate);
+        $this->assertSame('31082024', (string) $byStudent['DEMO004'][0]->TransactionDate);
         $this->assertSame('TUINT', (string) $first[0]->JournalType);
         $this->assertSame('DEMO003', (string) $combined[1]->AnalysisCode2);
     }
