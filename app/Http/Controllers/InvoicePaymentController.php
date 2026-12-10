@@ -37,6 +37,12 @@ class InvoicePaymentController extends Controller
         return inertia('payments/Index', [
             'title' => $title,
             'payments' => InvoicePaymentResource::collection($payments),
+            'inforExport' => [
+                'endpoint' => route('payments.infor'),
+                'month' => now($request->school()->timezone)->format('Y-m'),
+                'configured' => (bool) $request->school()->infor_settings,
+                'settingsUrl' => $user->can('edit school settings') ? route('settings.school.infor') : null,
+            ],
             'permissions' => [
                 'invoices' => [
                     'view' => $user->can('view', Invoice::class),

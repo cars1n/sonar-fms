@@ -223,6 +223,8 @@ Route::middleware('tenant')->group(function () {
                  */
                 Route::get('/invoices', [\App\Http\Controllers\InvoiceController::class, 'index'])
                     ->name('invoices.index');
+                Route::get('/invoices/infor', [\App\Http\Controllers\InforJournalController::class, 'invoices'])
+                    ->name('invoices.infor');
                 Route::post('/invoices', [\App\Http\Controllers\InvoiceController::class, 'store'])
                     ->name('invoices.store');
 
@@ -336,6 +338,9 @@ Route::middleware('tenant')->group(function () {
 
                 Route::resource('/payments/imports', \App\Http\Controllers\PaymentImportController::class)
                     ->names('payments.imports');
+
+                Route::get('/payments/infor', [\App\Http\Controllers\InforJournalController::class, 'payments'])
+                    ->name('payments.infor');
 
                 Route::resource('/payments', \App\Http\Controllers\InvoicePaymentController::class);
 
@@ -452,6 +457,11 @@ Route::middleware('tenant')->group(function () {
                 Route::post('school', [\App\Http\Controllers\Settings\SchoolSettingsController::class, 'update']);
                 Route::get('school', [\App\Http\Controllers\Settings\SchoolSettingsController::class, 'index'])
                     ->name('settings.school');
+
+                Route::get('school/infor', [\App\Http\Controllers\Settings\InforSettingsController::class, 'index'])
+                    ->name('settings.school.infor');
+                Route::put('school/infor', [\App\Http\Controllers\Settings\InforSettingsController::class, 'update'])
+                    ->name('settings.school.infor.update');
 
                 Route::post('/school/sync', \App\Http\Controllers\SyncSchoolDataController::class);
             });

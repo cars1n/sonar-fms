@@ -49,6 +49,12 @@ class InvoiceController extends Controller
         return inertia('invoices/Index', [
             'title' => $title,
             'invoices' => InvoiceResource::collection($invoices),
+            'inforExport' => [
+                'endpoint' => route('invoices.infor'),
+                'month' => now($request->school()->timezone)->format('Y-m'),
+                'configured' => (bool) $request->school()->infor_settings,
+                'settingsUrl' => $user->can('edit school settings') ? route('settings.school.infor') : null,
+            ],
             'permissions' => [
                 'invoices' => $user->getPermissions(Invoice::class),
                 'students' => $user->getPermissions(Student::class),

@@ -21,6 +21,8 @@
       </Dropdown>
     </template>
 
+    <InforExport v-if="inforExport" :options="inforExport" kind="payments" />
+
     <div class="mb-2 flex flex-wrap lg:space-x-4">
       <div class="relative flex-1 w-full mb-4 lg:mb-0 lg:w-auto">
         <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -217,11 +219,13 @@ import PaymentDetailsModal from '@/components/modals/PaymentDetailsModal.vue'
 import PaymentActionItems from '@/components/PaymentActionItems.vue'
 import ExportButton from '@/components/ExportButton.vue'
 import ExportPromptModal from '@/components/modals/ExportPromptModal.vue'
+import InforExport from '@/components/InforExport.vue'
 
 export default defineComponent({
   mixins: [PageProps],
   components: {
     ExportPromptModal,
+    InforExport,
     ExportButton,
     PaymentActionItems,
     PaymentDetailsModal,
@@ -258,6 +262,7 @@ export default defineComponent({
     payments: Object,
     user: Object,
     school: Object,
+    inforExport: Object,
   },
 
   setup (props) {

@@ -26,6 +26,8 @@ class School extends Model
 
     protected $guarded = [];
 
+    protected $hidden = ['infor_settings'];
+
     protected ?Term $currentTerm = null;
 
     protected $casts = [
@@ -33,6 +35,7 @@ class School extends Model
         'collect_tax' => 'boolean',
         'include_draft_stamp' => 'boolean',
         'tax_rate' => 'float',
+        'infor_settings' => 'array',
     ];
 
     public function scopeActive(Builder $builder)

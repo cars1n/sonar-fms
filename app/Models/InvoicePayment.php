@@ -160,6 +160,11 @@ class InvoicePayment extends Model implements Exportable
         return $this->belongsTo(static::class, 'parent_uuid', 'uuid');
     }
 
+    public function allocations(): HasMany
+    {
+        return $this->hasMany(static::class, 'parent_uuid', 'uuid');
+    }
+
     public function invoicePaymentTerm(): BelongsTo
     {
         return $this->belongsTo(

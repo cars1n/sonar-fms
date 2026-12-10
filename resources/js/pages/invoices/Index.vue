@@ -19,6 +19,8 @@
       </Dropdown>
     </template>
 
+    <InforExport v-if="inforExport" :options="inforExport" kind="invoices" />
+
     <div class="mb-2 flex flex-wrap lg:space-x-4">
       <div class="relative flex-1 w-full mb-4 lg:mb-0 lg:w-auto">
         <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -209,6 +211,7 @@ import InvoiceDismissibleBadges from '@/components/InvoiceDismissibleBadges.vue'
 import FilterButton from '@/components/FilterButton.vue'
 import ClearFilterButton from '@/components/ClearFilterButton.vue'
 import ExportPromptModal from '@/components/modals/ExportPromptModal.vue'
+import InforExport from '@/components/InforExport.vue'
 import ExportButton from '@/components/ExportButton.vue'
 
 export default defineComponent({
@@ -216,6 +219,7 @@ export default defineComponent({
   components: {
     ExportButton,
     ExportPromptModal,
+    InforExport,
     ClearFilterButton,
     FilterButton,
     InvoiceDismissibleBadges,
@@ -243,6 +247,7 @@ export default defineComponent({
     invoices: Object,
     user: Object,
     school: Object,
+    inforExport: Object,
     endpoint: {
       type: String,
       default: '/invoices',

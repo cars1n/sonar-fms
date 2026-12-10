@@ -2,6 +2,16 @@
   <Authenticated>
     <div class="space-y-10">
       <CardWrapper>
+        <CardPadding>
+          <CardSectionHeader>{{ __('Infor journal export') }}</CardSectionHeader>
+          <HelpText>{{ __('Set the fiscal calendar and ledger accounts for school-wide XML downloads.') }}</HelpText>
+        </CardPadding>
+        <CardAction>
+          <Button component="inertia-link" :href="$route('settings.school.infor')">{{ __('Infor export settings') }}</Button>
+        </CardAction>
+      </CardWrapper>
+
+      <CardWrapper>
         <form @submit.prevent="submit" data-cy="form">
           <CardPadding>
             <FormMultipartWrapper>
