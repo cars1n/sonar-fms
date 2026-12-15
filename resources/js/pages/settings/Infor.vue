@@ -8,7 +8,14 @@
             <div class="grid gap-4 md:grid-cols-3">
               <InputWrap v-for="field in journalFields" :key="field.name" :error="form.errors[field.name]">
                 <Label :for="field.name" required>{{ field.label }}</Label>
-                <Input :id="field.name" v-model="form[field.name]" :maxlength="field.max" required />
+                <Input
+                  :id="field.name"
+                  v-model="form[field.name]"
+                  :maxlength="field.max"
+                  :aria-describedby="field.help ? field.name + '-help' : undefined"
+                  required
+                />
+                <HelpText v-if="field.help" :id="field.name + '-help'">{{ field.help }}</HelpText>
               </InputWrap>
               <InputWrap :error="form.errors.fiscal_start_month">
                 <Label for="fiscal_start_month" required>{{ __('First month of the fiscal year') }}</Label>
@@ -66,23 +73,24 @@
                 />
                 <HelpText v-if="field.help" :id="field.name + '-help'">{{ field.help }}</HelpText>
                 <FieldHelp v-if="field.name === 'receivable_account'" :question="__('Why one account?')">
-                  <p>{{ __('Enter the school’s receivables ledger code once. Sonar creates a separate receivable line for each student, even when siblings share a payment.') }}</p>
+                  <p>{{ __('The business unit identifies your school. The receivables account records what students owe. Ask Finance for that account number and enter it once for the whole school.') }}</p>
+                  <p>{{ __('Sonar adds each student’s number on a separate line, even when siblings share a payment.') }}</p>
                   <table class="w-full text-left">
                     <caption class="mb-2 text-left font-medium">{{ __('Example of two students sharing one account') }}</caption>
                     <thead>
                       <tr>
-                        <th scope="col" class="py-1">{{ __('Ledger account') }}</th>
+                        <th scope="col" class="py-1">{{ __('Account number') }}</th>
                         <th scope="col" class="py-1">{{ __('Student number') }}</th>
                       </tr>
                     </thead>
                     <tbody class="font-mono">
                       <tr v-for="number in ['00001234', '00005678']" :key="number" class="border-t border-gray-200 dark:border-gray-600">
-                        <td class="py-1">AR01</td>
+                        <td class="py-1">1116</td>
                         <td class="py-1">{{ number }}</td>
                       </tr>
                     </tbody>
                   </table>
-                  <p>{{ __('In the XML, AccountCode holds the ledger code. AnalysisCode7 holds the student number from Sonar. Infor uses that number to track each student’s balance.') }}</p>
+                  <p>{{ __('In the XML, AccountCode holds the account number. AnalysisCode7 identifies the student.') }}</p>
                 </FieldHelp>
                 <FieldHelp v-else-if="field.name === 'control_account'" :question="__('What is suspense?')">
                   <p>{{ __('A suspense account temporarily holds amounts that Finance needs to investigate before assigning them to the correct account.') }}</p>
@@ -215,7 +223,7 @@ const form = useForm({
 })
 
 const journalFields = [
-  { name: 'business_unit', label: __('Business unit'), max: 3 },
+  { name: 'business_unit', label: __('Business unit code'), max: 3, help: __('This code identifies your school in Infor, such as CIS for Chengdu.') },
   { name: 'operator', label: __('Infor user ID'), max: 50 },
   { name: 'invoice_journal_type', label: __('Invoice journal type'), max: 5 },
   { name: 'payment_journal_type', label: __('Collection journal type'), max: 5 },
@@ -223,15 +231,15 @@ const journalFields = [
 const accountFields = [
   {
     name: 'receivable_account',
-    label: __('Student receivables'),
+    label: __('Student receivables account number'),
     required: true,
-    help: __('Enter one ledger code for the school. Sonar adds each student’s number separately.'),
+    help: __('Enter the Infor account number for what students owe. Sonar adds each student’s own number automatically.'),
   },
   {
     name: 'control_account',
-    label: __('Reporting and suspense'),
+    label: __('Reporting and suspense account number'),
     required: true,
-    help: __('Enter the separate account code Finance uses to balance Infor imports.'),
+    help: __('Enter the separate account number Infor uses for reporting and balancing imports.'),
   },
   { name: 'tax_account', label: __('Tax') },
   { name: 'manual_fee_account', label: __('Manual invoice items'), help: __('Used for items without a Sonar fee.') },
