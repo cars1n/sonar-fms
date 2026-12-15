@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Scholarship;
 use App\ResolutionStrategies\Least;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 use Tests\Traits\SignsIn;
 
@@ -25,6 +26,53 @@ class ScholarshipTest extends TestCase
 
         $this->get(route('scholarships.index'))
             ->assertOk();
+    }
+
+    public function test_can_view_a_scholarship_from_its_search_result(): void
+    {
+        $this->assignPermission('view', Scholarship::class);
+        $scholarship = $this->school->scholarships()->create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Tuition Assistance',
+            'amount' => 250000,
+            'percentage' => 25,
+            'resolution_strategy' => Least::class,
+        ]);
+
+        $this->get($scholarship->getSearchResult()->url)
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('scholarships/Show')
+                ->where('title', $scholarship->name)
+                ->where('scholarship.id', $scholarship->id)
+                ->where('scholarship.amount', 250000)
+                ->where('scholarship.percentage_formatted', '25%')
+                ->where('resolutionStrategy', 'Least')
+            );
+    }
+
+    public function test_viewing_a_scholarship_requires_permission(): void
+    {
+        $scholarship = $this->school->scholarships()->create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Tuition Assistance',
+            'percentage' => 25,
+        ]);
+
+        $this->get(route('scholarships.show', $scholarship))->assertForbidden();
+    }
+
+    public function test_cannot_view_another_schools_scholarship(): void
+    {
+        $this->assignPermission('view', Scholarship::class);
+        $otherSchool = $this->tenant->schools->firstWhere('id', '!=', $this->school->id);
+        $scholarship = $otherSchool->scholarships()->create([
+            'tenant_id' => $this->tenant->id,
+            'name' => 'Tuition Assistance',
+            'amount' => 250000,
+        ]);
+
+        $this->get(route('scholarships.show', $scholarship))->assertNotFound();
     }
 
     public function test_can_create_new_scholarship()

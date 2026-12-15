@@ -4,8 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Http\Resources\ScholarshipResource;
 use App\Models\Scholarship;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Inertia\Response;
+use Inertia\ResponseFactory;
 
 class ScholarshipController extends Controller
 {
@@ -17,7 +20,7 @@ class ScholarshipController extends Controller
     /**
      * Display a listing of the resource.
      *
-     * @return \Inertia\Response|\Inertia\ResponseFactory
+     * @return Response|ResponseFactory
      */
     public function index(Request $request)
     {
@@ -31,10 +34,25 @@ class ScholarshipController extends Controller
         ])->withViewData(compact('title'));
     }
 
+    public function show(Scholarship $scholarship): Response
+    {
+        $title = $scholarship->name;
+
+        return inertia('scholarships/Show', [
+            'title' => $title,
+            'breadcrumbs' => [
+                $this->makeBreadcrumb(__('Scholarships'), route('scholarships.index')),
+                $this->makeBreadcrumb($title, route('scholarships.show', $scholarship)),
+            ],
+            'scholarship' => $scholarship->toResource(),
+            'resolutionStrategy' => Scholarship::getResolutionStrategies()[$scholarship->resolution_strategy] ?? null,
+        ])->withViewData(compact('title'));
+    }
+
     /**
      * Store a newly created resource in storage.
      *
-     * @return \Illuminate\Http\RedirectResponse
+     * @return RedirectResponse
      */
     public function store(Request $request)
     {
@@ -63,7 +81,7 @@ class ScholarshipController extends Controller
     /**
      * Update the specified resource in storage.
      *
-     * @return \Illuminate\Http\RedirectResponse
+     * @return RedirectResponse
      */
     public function update(Request $request, Scholarship $scholarship)
     {
@@ -89,7 +107,7 @@ class ScholarshipController extends Controller
     /**
      * Remove the specified resource from storage.
      *
-     * @return \Illuminate\Http\RedirectResponse
+     * @return RedirectResponse
      */
     public function destroy(Scholarship $scholarship)
     {
