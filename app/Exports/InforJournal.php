@@ -32,7 +32,7 @@ class InforJournal
             }
 
             $entryLines = [
-                self::receivableLine($entry->amount_due, $settings['receivable_account'], $entry->student?->student_number),
+                self::receivableLine($entry->amount_due, $settings['receivable_account'], $entry),
             ];
 
             foreach ($entry->invoiceItems->sortBy('uuid') as $item) {
@@ -136,7 +136,7 @@ class InforJournal
             $lines[] = self::receivableLine(
                 -$allocation->amount,
                 $settings['receivable_account'],
-                $allocation->invoice->student?->student_number,
+                $allocation->invoice,
                 collection: true,
             );
         }
@@ -144,7 +144,7 @@ class InforJournal
         return new self($date->format('dmY'), $currency, self::reference('SP', $payment->uuid), $invoice->invoice_number, $lines);
     }
 
-    public static function document(iterable $journals, array $settings, string $journalType, string $period)
+    public static function document(iterable $journals, array $settings, string $journalType, string $period, array $duplicateNumbers)
     {
         $receivableAccount = trim($settings['receivable_account']);
         if (strcasecmp($receivableAccount, trim($settings['control_account'])) === 0) {
@@ -193,7 +193,7 @@ class InforJournal
 
             $number = 0;
             foreach ($journals as $journal) {
-                if ($journal->writeLines($xml, $number + 1, $journalType, $period, $receivableAccount)) {
+                if ($journal->writeLines($xml, $number + 1, $journalType, $period, $receivableAccount, $duplicateNumbers)) {
                     $number++;
                 }
             }
@@ -213,7 +213,7 @@ class InforJournal
         }
     }
 
-    private function writeLines(XMLWriter $xml, int $number, string $journalType, string $period, string $receivableAccount): bool
+    private function writeLines(XMLWriter $xml, int $number, string $journalType, string $period, string $receivableAccount, array $duplicateNumbers): bool
     {
         $lines = array_filter($this->lines, fn (array $line) => $line['amount'] !== 0);
         if ($lines === []) {
@@ -241,7 +241,12 @@ class InforJournal
 
             $studentNumber = $line['analysis7'] ?? '';
             if ($line['isReceivable'] && ($studentNumber === '' || mb_strlen($studentNumber) > 15 || preg_match('/[[:cntrl:]]/', $studentNumber))) {
-                self::fail(__('Invoice :invoice needs a valid student number for its Infor receivable line.', ['invoice' => $this->invoiceNumber]));
+                self::fail(__('Invoice :invoice needs a valid student number for its Infor receivable line.', ['invoice' => $line['invoiceNumber']]));
+            }
+            if ($line['isReceivable'] && isset($duplicateNumbers[$studentNumber])) {
+                self::fail(__('Multiple students at this school share the student number on invoice :invoice. Correct the duplicate before exporting.', [
+                    'invoice' => $line['invoiceNumber'],
+                ]));
             }
 
             $decimal = Money::ofMinor($line['amount'], $this->currency)->getAmount();
@@ -280,12 +285,16 @@ class InforJournal
         ];
     }
 
-    private static function receivableLine(int $amount, string $account, ?string $studentNumber, bool $collection = false): array
+    private static function receivableLine(int $amount, string $account, Invoice $invoice, bool $collection = false): array
     {
-        $studentNumber = trim($studentNumber ?? '', ' ');
+        $student = $invoice->student;
+        $studentNumber = $student && $student->school_id === $invoice->school_id && ! $student->merged_into_uuid
+            ? trim($student->student_number ?? '', ' ')
+            : '';
 
         return [
             'description' => __('Accounts receivable'),
+            'invoiceNumber' => $invoice->invoice_number,
             'amount' => $amount,
             'account' => $account,
             'isReceivable' => true,

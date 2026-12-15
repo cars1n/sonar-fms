@@ -32,8 +32,14 @@
             <div class="grid gap-4 md:grid-cols-3">
               <InputWrap v-for="field in accountFields" :key="field.name" :error="form.errors[field.name]">
                 <Label :for="field.name" :required="field.required">{{ field.label }}</Label>
-                <Input :id="field.name" v-model="form[field.name]" maxlength="15" :required="field.required" />
-                <HelpText v-if="field.help">{{ field.help }}</HelpText>
+                <Input
+                  :id="field.name"
+                  v-model="form[field.name]"
+                  maxlength="15"
+                  :required="field.required"
+                  :aria-describedby="field.help ? field.name + '-help' : undefined"
+                />
+                <HelpText v-if="field.help" :id="field.name + '-help'">{{ field.help }}</HelpText>
               </InputWrap>
             </div>
           </fieldset>
@@ -161,7 +167,12 @@ const journalFields = [
   { name: 'payment_journal_type', label: __('Collection journal type'), max: 5 },
 ]
 const accountFields = [
-  { name: 'receivable_account', label: __('Student receivables account'), required: true },
+  {
+    name: 'receivable_account',
+    label: __('Shared student receivables account'),
+    required: true,
+    help: __('Enter one Infor account for the school. Sonar adds each student’s number to the XML automatically, even when siblings share a payment.'),
+  },
   { name: 'control_account', label: __('Reporting and suspense account'), required: true, help: __('Infor uses this for reporting, suspense, and balancing. Use a separate account for student receivables.') },
   { name: 'tax_account', label: __('Tax') },
   { name: 'manual_fee_account', label: __('Manual invoice items'), help: __('Used for items without a Sonar fee.') },

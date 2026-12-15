@@ -51,7 +51,13 @@ class InforJournalController extends Controller
             ? $this->invoiceJournals($school, $start, $end, $settings)
             : $this->paymentJournals($school, $start, $end, $settings);
         $journalType = $settings[$isInvoice ? 'invoice_journal_type' : 'payment_journal_type'];
-        $file = InforJournal::document($journals, $settings, $journalType, $period);
+        // A number must identify the same student even across different export months.
+        $duplicateNumbers = $school->students()
+            ->whereNull('merged_into_uuid')->whereNotNull('student_number')
+            ->selectRaw('TRIM(student_number) AS number')
+            ->groupByRaw('TRIM(student_number)')->havingRaw('COUNT(*) > 1')
+            ->pluck('number')->flip()->all();
+        $file = InforJournal::document($journals, $settings, $journalType, $period, $duplicateNumbers);
 
         return response()->streamDownload(
             function () use ($file) {

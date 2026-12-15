@@ -62,6 +62,27 @@ class InforJournalTest extends TestCase
         $this->assertSame($payload, $this->getJson($url)->assertOk()->streamedContent());
     }
 
+    public function test_school_wide_export_keeps_student_numbers_distinct_across_batches(): void
+    {
+        $this->assignPermission('view', Invoice::class);
+        $this->school->update(['infor_settings' => $this->settings(['receivable_account' => 'AR01'])]);
+        $expected = [];
+        for ($i = 1; $i <= 201; $i++) {
+            $number = sprintf('%08d', $i);
+            $invoice = $this->invoice((string) $i);
+            $invoice->student()->update(['student_number' => $number]);
+            $expected[$invoice->invoice_number] = $number;
+        }
+
+        $response = $this->getJson(route('invoices.infor', ['month' => '2024-08']))->assertOk();
+        $journals = $this->journals(simplexml_load_string($response->streamedContent()));
+        $this->assertCount(201, $journals);
+        foreach ($expected as $reference => $number) {
+            $this->assertSame('AR01', (string) $journals[$reference][0]->AccountCode);
+            $this->assertSame([$number, '', '', ''], $this->values($journals[$reference], 'AnalysisCode7'));
+        }
+    }
+
     public function test_scholarship_accounts_are_school_scoped_and_distinct_from_receivables(): void
     {
         $this->user->allow('edit school settings');
@@ -166,6 +187,33 @@ class InforJournalTest extends TestCase
         $this->assertSame('DEMO003', (string) $combined[1]->AnalysisCode2);
     }
 
+    public function test_one_payment_split_between_siblings_identifies_each_receivable_by_student_number(): void
+    {
+        $this->assignPermission('view', InvoicePayment::class);
+        $this->school->update(['infor_settings' => $this->settings()]);
+        $parent = $this->invoice('001', null, ['is_parent' => true, 'student_uuid' => null, 'amount_due' => 185002]);
+        $payment = $this->payment($parent, 35000, '2024-08-15');
+        foreach (['00001234' => 15000, '00005678' => 20000] as $number => $amount) {
+            $child = $this->invoice($number, null, ['parent_uuid' => $parent->uuid]);
+            $child->student()->update(['student_number' => $number]);
+            $this->payment($child, $amount, '2024-08-15', ['parent_uuid' => $payment->uuid]);
+        }
+
+        $response = $this->getJson(route('payments.infor', ['month' => '2024-08']))->assertOk();
+        $groups = $this->journals(simplexml_load_string($response->streamedContent()));
+        $this->assertCount(1, $groups);
+        $lines = reset($groups);
+        $this->assertSame(['1010', '1116', '1116'], $this->values($lines, 'AccountCode'));
+        $this->assertSame($this->values($lines, 'AnalysisCode7'), $this->values($lines, 'AnalysisCode2'));
+        $amounts = array_combine($this->values($lines, 'AnalysisCode7'), $this->values($lines, 'BaseAmount'));
+        ksort($amounts);
+        $this->assertSame(['' => '350.00', '00001234' => '-150.00', '00005678' => '-200.00'], $amounts);
+
+        $this->createStudent(['student_number' => '00001234']);
+        $this->getJson(route('payments.infor', ['month' => '2024-08']))->assertUnprocessable()
+            ->assertJsonPath('errors.export.0', 'Multiple students at this school share the student number on invoice DEMO-00001234. Correct the duplicate before exporting.');
+    }
+
     public function test_combined_invoice_journal_uses_each_student_and_counts_the_parent_once(): void
     {
         $this->assignPermission('view', Invoice::class);
@@ -210,6 +258,33 @@ class InforJournalTest extends TestCase
             $this->getJson(route($route, ['month' => '2024-08']))
                 ->assertUnprocessable()
                 ->assertJsonPath('errors.export.0', 'Invoice DEMO-001 needs a valid student number for its Infor receivable line.');
+        }
+    }
+
+    public function test_only_a_unique_student_number_at_the_exporting_school_identifies_a_balance(): void
+    {
+        $this->assignPermission('view', Invoice::class);
+        $this->assignPermission('view', InvoicePayment::class);
+        $this->school->update(['infor_settings' => $this->settings()]);
+        $invoice = $this->invoice('001');
+        $this->payment($invoice, 10000, '2024-08-15');
+        $duplicate = $this->createStudent(['student_number' => ' DEMO001 ']);
+        $routes = ['invoices.infor', 'payments.infor'];
+        foreach ($routes as $route) {
+            $this->getJson(route($route, ['month' => '2024-08']))->assertUnprocessable()
+                ->assertJsonPath('errors.export.0', 'Multiple students at this school share the student number on invoice DEMO-001. Correct the duplicate before exporting.');
+        }
+
+        $duplicate->update(['merged_into_uuid' => $invoice->student_uuid]);
+        $this->createStudent(['student_number' => 'DEMO001'])->update(['school_id' => $this->otherSchoolId()]);
+        $this->invoice('002', null, ['student_uuid' => $invoice->student_uuid]);
+        foreach ($routes as $route) {
+            $this->getJson(route($route, ['month' => '2024-08']))->assertOk();
+        }
+
+        $invoice->student()->update(['school_id' => $this->otherSchoolId()]);
+        foreach ($routes as $route) {
+            $this->getJson(route($route, ['month' => '2024-08']))->assertUnprocessable()->assertJsonValidationErrors('export');
         }
     }
 
