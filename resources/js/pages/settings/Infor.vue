@@ -42,6 +42,33 @@
 
       <CardWrapper>
         <CardPadding class="space-y-6">
+          <fieldset id="scholarship-accounts" class="scroll-mt-6">
+            <legend class="mb-2 text-lg font-medium">{{ __('Scholarship accounts') }}</legend>
+            <HelpText>
+              {{ __('The default account covers manual discounts and scholarships without their own account. Enter a separate code below only when a scholarship uses a different account.') }}
+            </HelpText>
+            <Alert v-if="form.errors.scholarship_accounts" role="alert" level="error" class="mt-3">{{ form.errors.scholarship_accounts }}</Alert>
+            <div class="mt-3 divide-y divide-gray-200 dark:divide-gray-700">
+              <div class="grid items-start gap-2 py-2 sm:grid-cols-2 sm:items-center">
+                <Label for="discount_account">{{ __('Default scholarship and discount account') }}</Label>
+                <InputWrap :error="form.errors.discount_account">
+                  <Input id="discount_account" v-model="form.discount_account" maxlength="15" :placeholder="__('Infor account code')" />
+                </InputWrap>
+              </div>
+              <div v-for="award in scholarships" :key="award.id" class="grid items-start gap-2 py-2 sm:grid-cols-2 sm:items-center">
+                <Label :for="`scholarship-account-${award.id}`">{{ award.name }}</Label>
+                <InputWrap :error="form.errors[`scholarship_accounts.${award.id}`]">
+                  <Input
+                    :id="`scholarship-account-${award.id}`"
+                    v-model="form.scholarship_accounts[award.id]"
+                    :placeholder="form.discount_account || __('Use default account')"
+                    maxlength="15"
+                  />
+                </InputWrap>
+              </div>
+            </div>
+          </fieldset>
+
           <fieldset v-if="fees.length">
             <legend class="mb-3 text-lg font-medium">{{ __('Fee accounts') }}</legend>
             <CheckboxWrapper class="mb-3">
@@ -88,7 +115,7 @@
 </template>
 
 <script setup>
-import { inject } from 'vue'
+import { inject, onMounted } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import Alert from '@/components/Alert.vue'
 import Authenticated from '@/layouts/Authenticated.vue'
@@ -104,7 +131,7 @@ import InputWrap from '@/components/forms/InputWrap.vue'
 import Label from '@/components/forms/Label.vue'
 import Select from '@/components/forms/Select.vue'
 
-const props = defineProps({ settings: Object, fees: Array, paymentMethods: Array })
+const props = defineProps({ settings: Object, fees: Array, scholarships: Array, paymentMethods: Array })
 const __ = inject('$translate')
 const route = inject('$route')
 const form = useForm({
@@ -122,6 +149,7 @@ const form = useForm({
   manual_payment_account: '',
   use_fee_codes: false,
   ...props.settings,
+  scholarship_accounts: Object.fromEntries(props.scholarships.map(award => [award.id, props.settings.scholarship_accounts?.[award.id] ?? ''])),
   fee_accounts: Object.fromEntries(props.fees.map(fee => [fee.id, props.settings.fee_accounts?.[fee.id] ?? ''])),
   payment_accounts: Object.fromEntries(props.paymentMethods.map(method => [method.id, props.settings.payment_accounts?.[method.id] ?? ''])),
 })
@@ -135,13 +163,19 @@ const journalFields = [
 const accountFields = [
   { name: 'receivable_account', label: __('Student receivables account'), required: true },
   { name: 'control_account', label: __('Reporting and suspense account'), required: true, help: __('Infor uses this for reporting, suspense, and balancing. Use a separate account for student receivables.') },
-  { name: 'discount_account', label: __('Scholarships and discounts') },
   { name: 'tax_account', label: __('Tax') },
   { name: 'manual_fee_account', label: __('Manual invoice items'), help: __('Used for items without a Sonar fee.') },
   { name: 'manual_payment_account', label: __('Payments without a method'), help: __('Used when a payment has no recorded payment method.') },
 ]
 const formatter = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' })
 const months = Array.from({ length: 12 }, (_, index) => formatter.format(new Date(Date.UTC(2024, index, 1))))
+
+onMounted(() => {
+  if (window.location.hash === '#scholarship-accounts') {
+    document.getElementById('discount_account')?.focus({ preventScroll: true })
+    document.getElementById('scholarship-accounts')?.scrollIntoView()
+  }
+})
 
 function save () {
   form.put(route('settings.school.infor.update'), { preserveScroll: true })

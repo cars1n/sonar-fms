@@ -23,7 +23,15 @@
         :href="options.settingsUrl"
       >{{ __('Set up Infor export') }}</Button>
     </div>
-    <Alert v-if="error" role="alert" level="error" class="mt-3">{{ error }}</Alert>
+    <Alert v-if="error" role="alert" level="error" class="mt-3">
+      {{ error }}
+      <template v-if="scholarshipError">
+        <a v-if="options.settingsUrl" class="ml-1 font-semibold underline" :href="options.settingsUrl + '#scholarship-accounts'">
+          {{ __('Open scholarship accounts') }}
+        </a>
+        <span v-else>{{ __('Ask a school administrator to update these settings.') }}</span>
+      </template>
+    </Alert>
     <p v-if="downloaded" role="status" class="mt-3 text-sm text-gray-600 dark:text-gray-300">{{ __('The XML download has started.') }}</p>
   </section>
 </template>
@@ -41,6 +49,7 @@ const __ = inject('$translate')
 const http = inject('$http')
 const month = ref(props.options.month)
 const error = ref('')
+const scholarshipError = ref(false)
 const downloading = ref(false)
 const downloaded = ref(false)
 
@@ -50,6 +59,7 @@ async function download () {
   downloading.value = true
   downloaded.value = false
   error.value = ''
+  scholarshipError.value = false
 
   try {
     const response = await http.get(props.options.endpoint, {
@@ -58,7 +68,9 @@ async function download () {
       validateStatus: status => status === 200 || status === 422,
     })
     if (response?.status === 422) {
-      error.value = response.data.errors.export?.[0] || response.data.errors.month?.[0] || response.data.message
+      const errors = response.data.errors
+      scholarshipError.value = Boolean(errors.scholarship_accounts?.length)
+      error.value = errors.scholarship_accounts?.[0] || errors.export?.[0] || errors.month?.[0] || response.data.message
       return
     }
     if (!response?.headers['content-type']?.startsWith('application/xml')) {

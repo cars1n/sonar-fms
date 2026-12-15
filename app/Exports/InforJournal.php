@@ -42,7 +42,7 @@ class InforJournal
                 $entryLines[] = self::line($item->name, -$item->calculateTotal(), $account);
             }
 
-            $entryLines[] = self::line(__('Scholarships and discounts'), (int) $entry->discount_total, $settings['discount_account'] ?? null);
+            array_push($entryLines, ...self::discountLines($entry, $settings));
             $entryLines[] = self::line($entry->tax_label ?: __('Tax'), -(int) $entry->tax_due, $settings['tax_account'] ?? null);
 
             if (array_sum(array_column($entryLines, 'amount')) !== 0) {
@@ -60,6 +60,64 @@ class InforJournal
         $reference = mb_strlen($number) <= 30 && $number !== '' ? $number : self::reference('SI', $invoice->uuid);
 
         return new self($date->format('dmY'), $currency, $reference, $number, $lines);
+    }
+
+    private static function discountLines(Invoice $invoice, array $settings): array
+    {
+        $total = (int) $invoice->discount_total;
+        if ($total === 0) {
+            return [];
+        }
+
+        $default = $settings['discount_account'] ?? null;
+        $accounts = $settings['scholarship_accounts'] ?? [];
+        $description = __('Scholarships and discounts');
+        $awards = $invoice->invoiceScholarships;
+        $manual = $awards->isEmpty() || $awards->contains(fn ($award) => ! $award->scholarship_id && $award->calculated_amount != 0);
+        if ($manual && blank($default)) {
+            throw ValidationException::withMessages(['scholarship_accounts' => __(
+                'Invoice :invoice has a manual discount. Set the default account under Scholarship accounts in Infor export settings.',
+                ['invoice' => $invoice->invoice_number],
+            )]);
+        }
+
+        // Preserve the posted total for older invoices with no breakdown and schools using a single account.
+        $hasOverride = $awards->contains(fn ($award) => filled($accounts[$award->scholarship_id] ?? null));
+        if ($awards->isEmpty() || (filled($default) && ! $hasOverride)) {
+            return [self::line($description, $total, $default)];
+        }
+
+        $amounts = [];
+        foreach ($awards as $award) {
+            if ($award->calculated_amount === 0) {
+                continue;
+            }
+            $account = $accounts[$award->scholarship_id] ?? null;
+            $account = filled($account) ? $account : $default;
+            if (blank($account)) {
+                throw ValidationException::withMessages(['scholarship_accounts' => __(
+                    'Invoice :invoice needs an account for :name. Set its account or the default under Scholarship accounts in Infor export settings.',
+                    ['invoice' => $invoice->invoice_number, 'name' => $award->name ?: __('a scholarship')],
+                )]);
+            }
+            if ($award->calculated_amount === null) {
+                self::fail(__('Invoice :invoice is missing a scholarship amount. Review the invoice before exporting.', ['invoice' => $invoice->invoice_number]));
+            }
+            $amounts[$account] = ($amounts[$account] ?? 0) + $award->calculated_amount;
+        }
+
+        // Never invent an allocation for a capped or inconsistent discount.
+        if (array_sum($amounts) !== $total) {
+            self::fail(__('Scholarship amounts do not match the discount on invoice :invoice. Review the invoice before exporting.', ['invoice' => $invoice->invoice_number]));
+        }
+
+        ksort($amounts, SORT_STRING);
+        $lines = [];
+        foreach ($amounts as $account => $amount) {
+            $lines[] = self::line($description, $amount, (string) $account);
+        }
+
+        return $lines;
     }
 
     public static function forPayment(InvoicePayment $payment, CarbonInterface $date, string $currency, array $settings): self

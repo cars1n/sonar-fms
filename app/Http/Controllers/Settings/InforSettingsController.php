@@ -21,6 +21,7 @@ class InforSettingsController extends Controller
             'breadcrumbs' => [$this->makeBreadcrumb(__('School settings'), route('settings.school'))],
             'settings' => $school->infor_settings ?? (object) [],
             'fees' => $school->fees()->orderBy('name')->get(['id', 'name', 'code']),
+            'scholarships' => $school->scholarships()->orderBy('name')->get(['id', 'name']),
             'paymentMethods' => $school->paymentMethods()->get()->map(fn ($method) => [
                 'id' => $method->id,
                 'name' => $method->name,
@@ -44,6 +45,8 @@ class InforSettingsController extends Controller
             'control_account' => array_replace($offset, ['required']),
             'receivable_account' => array_replace($account, ['required']),
             'discount_account' => $offset,
+            'scholarship_accounts' => ['sometimes', 'array'],
+            'scholarship_accounts.*' => $offset,
             'tax_account' => $offset,
             'manual_fee_account' => $offset,
             'manual_payment_account' => $offset,
@@ -55,6 +58,13 @@ class InforSettingsController extends Controller
         ], [
             'different' => __('Choose an account different from the student receivables account.'),
         ]);
+
+        if (array_diff(array_keys($settings['scholarship_accounts'] ?? []), $school->scholarships()->pluck('id')->all())) {
+            throw ValidationException::withMessages(['scholarship_accounts' => __('Choose scholarships from the current school.')]);
+        }
+
+        // Keep mappings when a previously opened settings form omits this section.
+        $settings['scholarship_accounts'] ??= $school->infor_settings['scholarship_accounts'] ?? [];
 
         if (array_diff(array_keys($settings['fee_accounts']), $school->fees()->pluck('id')->all())) {
             throw ValidationException::withMessages(['fee_accounts' => __('Choose fees from the current school.')]);

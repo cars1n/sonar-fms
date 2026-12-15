@@ -6,6 +6,7 @@ use App\Models\Fee;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
 use App\Models\InvoicePayment;
+use App\Models\InvoiceScholarship;
 use App\Models\PaymentMethod;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -59,6 +60,72 @@ class InforJournalTest extends TestCase
         $this->assertSame('DEMO002', (string) $groups['DEMO-002'][0]->AnalysisCode7);
         $this->assertNotSame((string) $groups['DEMO-001'][0]->JournalNumber, (string) $groups['DEMO-002'][0]->JournalNumber);
         $this->assertSame($payload, $this->getJson($url)->assertOk()->streamedContent());
+    }
+
+    public function test_scholarship_accounts_are_school_scoped_and_distinct_from_receivables(): void
+    {
+        $this->user->allow('edit school settings');
+        \Bouncer::refreshFor($this->user);
+        $award = $this->school->scholarships()->create(['tenant_id' => $this->tenant->id, 'name' => 'Aid']);
+        $other = $this->tenant->schools->firstWhere('id', $this->otherSchoolId())
+            ->scholarships()->create(['tenant_id' => $this->tenant->id, 'name' => 'Other']);
+        $this->get(route('settings.school.infor'))->assertInertia(fn (Assert $page) => $page
+            ->has('scholarships', 1)->where('scholarships.0.id', $award->id));
+
+        $url = route('settings.school.infor.update');
+        $this->putJson($url, $this->settings(['scholarship_accounts' => [$other->id => '3100']]))
+            ->assertUnprocessable()->assertJsonValidationErrors('scholarship_accounts');
+        $this->putJson($url, $this->settings(['scholarship_accounts' => [$award->id => '1116']]))
+            ->assertUnprocessable()->assertJsonValidationErrors("scholarship_accounts.{$award->id}");
+        $this->put($url, $this->settings(['scholarship_accounts' => [$award->id => '0301']]))
+            ->assertRedirect()->assertSessionHas('success');
+        $this->assertSame('0301', $this->school->fresh()->infor_settings['scholarship_accounts'][$award->id]);
+    }
+
+    public function test_named_and_manual_awards_use_their_saved_accounts_and_require_a_default_for_manual_discounts(): void
+    {
+        $this->assignPermission('view', Invoice::class);
+        $award = $this->school->scholarships()->create(['tenant_id' => $this->tenant->id, 'name' => 'Aid']);
+        $invoice = $this->invoice('001');
+        foreach ([[6000, $award->id], [3000, null], [1000, null]] as [$amount, $id]) {
+            $invoice->invoiceScholarships()->save(InvoiceScholarship::factory()->make([
+                'scholarship_id' => $id,
+                'calculated_amount' => $amount,
+            ]));
+        }
+
+        $url = route('invoices.infor', ['month' => '2024-08']);
+        $settings = $this->settings(['scholarship_accounts' => [$award->id => '0301']]);
+        $this->school->update(['infor_settings' => array_replace($settings, ['discount_account' => null])]);
+        $this->getJson($url)->assertUnprocessable()->assertJsonValidationErrors('scholarship_accounts')
+            ->assertJsonPath('errors.scholarship_accounts.0', 'Invoice DEMO-001 has a manual discount. Set the default account under Scholarship accounts in Infor export settings.');
+        $this->school->update(['infor_settings' => $settings]);
+        $xml = simplexml_load_string($this->getJson($url)->assertOk()->streamedContent());
+        $lines = $this->journals($xml)['DEMO-001'];
+        $this->assertSame(['1116', '2102', '0301', '2103', '2200'], $this->values($lines, 'AccountCode'));
+        $this->assertSame(['925.01', '-1000.01', '60.00', '40.00', '-25.00'], $this->values($lines, 'BaseAmount'));
+
+        $invoice->invoiceScholarships()->whereNull('scholarship_id')->update(['calculated_amount' => 3000]);
+        $this->getJson($url)->assertUnprocessable()->assertJsonValidationErrors('export');
+    }
+
+    public function test_combined_invoice_can_use_a_specific_scholarship_without_a_default(): void
+    {
+        $this->assignPermission('view', Invoice::class);
+        $award = $this->school->scholarships()->create(['tenant_id' => $this->tenant->id, 'name' => 'Aid']);
+        $parent = $this->invoice('001', null, ['is_parent' => true, 'student_uuid' => null]);
+        $child = $this->invoice('002', null, ['parent_uuid' => $parent->uuid]);
+        $child->invoiceScholarships()->save(InvoiceScholarship::factory()->make([
+            'scholarship_id' => $award->id, 'calculated_amount' => 10000,
+        ]));
+        $this->school->update(['infor_settings' => $this->settings(['discount_account' => null])]);
+        $url = route('invoices.infor', ['month' => '2024-08']);
+        $this->getJson($url)->assertUnprocessable()->assertJsonValidationErrors('scholarship_accounts');
+        $this->school->update(['infor_settings' => $this->settings([
+            'discount_account' => null, 'scholarship_accounts' => [$award->id => '0301'],
+        ])]);
+        $xml = simplexml_load_string($this->getJson($url)->assertOk()->streamedContent());
+        $this->assertSame(['1116', '2102', '0301', '2200'], $this->values($this->journals($xml)['DEMO-001'], 'AccountCode'));
     }
 
     public function test_downloads_collections_by_recorded_payment_date_with_combined_allocations(): void

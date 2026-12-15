@@ -75,9 +75,11 @@ class InforJournalController extends Controller
             ->with([
                 'student',
                 'invoiceItems.fee',
+                'invoiceScholarships',
                 'children' => fn ($children) => $children->where('school_id', $school->id),
                 'children.student',
                 'children.invoiceItems.fee',
+                'children.invoiceScholarships',
             ])->lazyById(200, 'uuid');
 
         foreach ($invoices as $invoice) {
