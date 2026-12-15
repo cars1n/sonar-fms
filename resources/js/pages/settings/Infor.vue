@@ -12,18 +12,43 @@
               </InputWrap>
               <InputWrap :error="form.errors.fiscal_start_month">
                 <Label for="fiscal_start_month" required>{{ __('First month of the fiscal year') }}</Label>
-                <Select id="fiscal_start_month" v-model="form.fiscal_start_month" required>
+                <Select id="fiscal_start_month" v-model="form.fiscal_start_month" aria-describedby="fiscal-year-example" required>
                   <option value="" disabled>{{ __('Choose a month') }}</option>
                   <option v-for="(month, index) in months" :key="index" :value="index + 1">{{ month }}</option>
                 </Select>
               </InputWrap>
               <InputWrap :error="form.errors.fiscal_year_basis">
-                <Label for="fiscal_year_basis" required>{{ __('Fiscal year named for') }}</Label>
-                <Select id="fiscal_year_basis" v-model="form.fiscal_year_basis" required>
-                  <option value="ending">{{ __('Year it ends') }}</option>
-                  <option value="starting">{{ __('Year it starts') }}</option>
+                <Label for="fiscal_year_basis" required>{{ __('Fiscal year label in Infor') }}</Label>
+                <Select id="fiscal_year_basis" v-model="form.fiscal_year_basis" aria-describedby="fiscal-year-example" required>
+                  <option value="ending">{{ __('Ending year') }}</option>
+                  <option value="starting">{{ __('Starting year') }}</option>
                 </Select>
               </InputWrap>
+              <div class="flex flex-wrap items-center justify-between gap-x-3 rounded-md bg-gray-50 px-3 py-2 dark:bg-gray-700 md:col-span-3">
+                <p id="fiscal-year-example" class="text-sm text-gray-700 dark:text-gray-100" aria-live="polite">
+                  {{ fiscalExample
+                    ? __('For example, :range becomes FY :year.', fiscalExample)
+                    : __('Choose a first month to see an example.') }}
+                </p>
+                <FieldHelp :question="__('Which year do I choose?')">
+                  <p>{{ __('Match your school’s fiscal calendar in Infor. The first month is period 1. Choose whether Infor labels the whole year by the calendar year it starts or ends.') }}</p>
+                  <template v-if="fiscalExample">
+                    <div class="rounded-lg bg-gray-100 p-4 dark:bg-gray-700">
+                      <p class="font-medium">{{ fiscalExample.range }}</p>
+                      <p v-if="fiscalExample.start === fiscalExample.end">
+                        {{ __('A January start means both choices give FY :year.', { year: fiscalExample.start }) }}
+                      </p>
+                      <template v-else>
+                        <p>{{ __('Starting year gives FY :year.', { year: fiscalExample.start }) }}</p>
+                        <p>{{ __('Ending year gives FY :year.', { year: fiscalExample.end }) }}</p>
+                      </template>
+                    </div>
+                    <p>{{ __('With your selection, December :start is period :period of FY :year. Sonar writes :code in the XML.', fiscalExample) }}</p>
+                  </template>
+                  <p v-else>{{ __('For example, if August 2026 through July 2027 is FY 2026 in Infor, choose Starting year. If it is FY 2027, choose Ending year.') }}</p>
+                  <p>{{ __('This setting leaves the invoice and payment dates unchanged.') }}</p>
+                </FieldHelp>
+              </div>
             </div>
           </fieldset>
 
@@ -40,6 +65,34 @@
                   :aria-describedby="field.help ? field.name + '-help' : undefined"
                 />
                 <HelpText v-if="field.help" :id="field.name + '-help'">{{ field.help }}</HelpText>
+                <FieldHelp v-if="field.name === 'receivable_account'" :question="__('Why one account?')">
+                  <p>{{ __('Enter the school’s receivables ledger code once. Sonar creates a separate receivable line for each student, even when siblings share a payment.') }}</p>
+                  <table class="w-full text-left">
+                    <caption class="mb-2 text-left font-medium">{{ __('Example of two students sharing one account') }}</caption>
+                    <thead>
+                      <tr>
+                        <th scope="col" class="py-1">{{ __('Ledger account') }}</th>
+                        <th scope="col" class="py-1">{{ __('Student number') }}</th>
+                      </tr>
+                    </thead>
+                    <tbody class="font-mono">
+                      <tr v-for="number in ['00001234', '00005678']" :key="number" class="border-t border-gray-200 dark:border-gray-600">
+                        <td class="py-1">AR01</td>
+                        <td class="py-1">{{ number }}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <p>{{ __('In the XML, AccountCode holds the ledger code. AnalysisCode7 holds the student number from Sonar. Infor uses that number to track each student’s balance.') }}</p>
+                </FieldHelp>
+                <FieldHelp v-else-if="field.name === 'control_account'" :question="__('What is suspense?')">
+                  <p>{{ __('A suspense account temporarily holds amounts that Finance needs to investigate before assigning them to the correct account.') }}</p>
+                  <p>{{ __('Ask Finance which account your school uses for reporting, suspense and balancing in Infor. It must be different from the student receivables account.') }}</p>
+                  <div class="rounded-lg bg-gray-100 p-4 dark:bg-gray-700">
+                    <p class="font-medium">{{ __('Where this code goes') }}</p>
+                    <p>{{ __('Sonar puts this code in the XML header as ReportingAccount, SuspenseAccount and TransactionAmountAccount. Student balances stay on the receivables lines.') }}</p>
+                  </div>
+                  <p>{{ __('Sonar still stops the export if a journal is out of balance.') }}</p>
+                </FieldHelp>
               </InputWrap>
             </div>
           </fieldset>
@@ -121,7 +174,7 @@
 </template>
 
 <script setup>
-import { inject, onMounted } from 'vue'
+import { computed, inject, onMounted } from 'vue'
 import { useForm } from '@inertiajs/vue3'
 import Alert from '@/components/Alert.vue'
 import Authenticated from '@/layouts/Authenticated.vue'
@@ -131,6 +184,7 @@ import CardPadding from '@/components/CardPadding.vue'
 import CardWrapper from '@/components/CardWrapper.vue'
 import Checkbox from '@/components/forms/Checkbox.vue'
 import CheckboxWrapper from '@/components/forms/CheckboxWrapper.vue'
+import FieldHelp from '@/components/forms/FieldHelp.vue'
 import HelpText from '@/components/HelpText.vue'
 import Input from '@/components/forms/Input.vue'
 import InputWrap from '@/components/forms/InputWrap.vue'
@@ -169,17 +223,35 @@ const journalFields = [
 const accountFields = [
   {
     name: 'receivable_account',
-    label: __('Shared student receivables account'),
+    label: __('Student receivables'),
     required: true,
-    help: __('Enter one Infor account for the school. Sonar adds each student’s number to the XML automatically, even when siblings share a payment.'),
+    help: __('Enter one ledger code for the school. Sonar adds each student’s number separately.'),
   },
-  { name: 'control_account', label: __('Reporting and suspense account'), required: true, help: __('Infor uses this for reporting, suspense, and balancing. Use a separate account for student receivables.') },
+  {
+    name: 'control_account',
+    label: __('Reporting and suspense'),
+    required: true,
+    help: __('Enter the separate account code Finance uses to balance Infor imports.'),
+  },
   { name: 'tax_account', label: __('Tax') },
   { name: 'manual_fee_account', label: __('Manual invoice items'), help: __('Used for items without a Sonar fee.') },
   { name: 'manual_payment_account', label: __('Payments without a method'), help: __('Used when a payment has no recorded payment method.') },
 ]
 const formatter = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' })
 const months = Array.from({ length: 12 }, (_, index) => formatter.format(new Date(Date.UTC(2024, index, 1))))
+
+// December always falls in the first calendar year of the example, whatever the start month.
+const fiscalExample = computed(() => {
+  const month = Number(form.fiscal_start_month)
+  if (!month) return null
+
+  const start = 2026
+  const end = month === 1 ? start : start + 1
+  const year = form.fiscal_year_basis === 'ending' ? end : start
+  const period = 13 - month
+  const range = `${months[month - 1]} ${start} – ${months.at(month - 2)} ${end}`
+  return { start, end, range, year, period, code: String(period).padStart(3, '0') + year }
+})
 
 onMounted(() => {
   if (window.location.hash === '#scholarship-accounts') {
