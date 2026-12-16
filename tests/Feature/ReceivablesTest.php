@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\InvoicePaymentSchedule;
+use App\Models\InvoicePaymentTerm;
 use App\Models\InvoiceRefund;
 use App\Models\Student;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -120,6 +121,41 @@ class ReceivablesTest extends TestCase
         $september = $this->download('2024-09');
         $this->assertEquals(445, $september->getCell('C4')->getCalculatedValue());
         $this->assertEquals(945, $september->getCell('I4')->getCalculatedValue());
+    }
+
+    public function test_cancellation_preserves_the_months_cash_movements(): void
+    {
+        $this->finance();
+        $invoice = $this->invoice($this->createStudent(), ['invoice_date' => '2024-07-01', 'canceled_at' => '2024-08-20']);
+        $this->payment($invoice, 10000, '2024-08-10');
+        $invoice->invoiceRefunds()->save(InvoiceRefund::factory()->make(['amount' => 500, 'refunded_at' => '2024-08-11']));
+        $this->assertEquals([500, 0, 0, -405, 100, 5, 0], $this->download()->rangeToArray('C6:I6', null, true, false)[0]);
+    }
+
+    public function test_later_term_selection_does_not_restate_prior_months(): void
+    {
+        $this->finance();
+        $invoice = $this->invoice($this->createStudent(), ['invoice_date' => '2024-07-01']);
+        $schedule = InvoicePaymentSchedule::factory()->create(['invoice_uuid' => $invoice->uuid, 'amount' => 47500]);
+        $term = InvoicePaymentTerm::factory()->create([
+            'invoice_uuid' => $invoice->uuid, 'invoice_payment_schedule_uuid' => $schedule->uuid, 'due_at' => '2024-09-01',
+        ]);
+        $invoice->forceFill(['invoice_payment_schedule_uuid' => $schedule->uuid])->saveQuietly();
+        $this->payment($invoice, 10000, '2024-09-01')->forceFill(['invoice_payment_term_uuid' => $term->uuid])->saveQuietly();
+        $this->assertEquals(500, $this->download()->getCell('I4')->getCalculatedValue());
+        $this->assertEquals([500, 0, 0, -25, 100, 0, 375], $this->download('2024-09')->rangeToArray('C6:I6', null, true, false)[0]);
+    }
+
+    public function test_later_void_of_one_combined_child_does_not_change_the_prior_close(): void
+    {
+        $this->finance();
+        $a = $this->createStudent();
+        $b = $this->createStudent();
+        $parent = $this->invoice(null, ['is_parent' => true, 'amount_due' => 50000]);
+        $this->invoice($a, ['parent_uuid' => $parent->uuid]);
+        $this->invoice($b, ['parent_uuid' => $parent->uuid, 'voided_at' => '2024-09-05']);
+        $this->assertEquals(1000, $this->download()->getCell('I4')->getCalculatedValue());
+        $this->assertEquals(500, $this->download('2024-09')->getCell('I4')->getCalculatedValue());
     }
 
     private function finance(): void

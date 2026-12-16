@@ -23,10 +23,12 @@ final class StudentReceivables
         $schoolId = $this->school->id;
         $cutoff = $this->end->toDateString();
         $start = $this->start->toDateString();
+        $scheduled = ['invoicePayments as has_schedule_payments' => fn ($q) => $q->where('school_id', $schoolId)->whereNotNull('invoice_payment_term_uuid')];
         $relations = [
             'student' => fn ($q) => $q->where('school_id', $schoolId),
             'invoicePaymentSchedule',
-            'invoicePayments' => fn ($q) => $q->where('school_id', $schoolId)->where('paid_at', '<', $cutoff),
+            'invoicePayments' => fn ($q) => $q->where('school_id', $schoolId)->where('paid_at', '<', $cutoff)
+                ->with('invoicePaymentSchedule')->orderByDesc('created_at')->orderByDesc('uuid'),
             'invoiceRefunds' => fn ($q) => $q->where('school_id', $schoolId)->where('refunded_at', '<', $cutoff),
         ];
         // The invoice date determines the charge month, as in the Infor journal.
@@ -38,9 +40,9 @@ final class StudentReceivables
                 ->orWhereHas('invoiceRefunds', $relations['invoiceRefunds'])
                 ->orWhereHas('children.invoicePayments', $relations['invoicePayments'])
                 ->orWhereHas('children.invoiceRefunds', $relations['invoiceRefunds']))
-            ->with($relations)
+            ->withExists($scheduled)->with($relations)
             ->with(['children' => fn ($q) => $q->where('school_id', $schoolId)
-                ->where('published_at', '<=', now())->with($relations)])
+                ->where('published_at', '<=', now())->withExists($scheduled)->with($relations)])
             ->lazyById(200, 'uuid');
 
         foreach ($invoices as $invoice) {
@@ -54,11 +56,8 @@ final class StudentReceivables
             foreach ($entries as $entry) {
                 $opened = $this->activeAt($invoice, $this->start) && $this->activeAt($entry, $this->start);
                 $active = $this->activeAt($invoice, $this->end) && $this->activeAt($entry, $this->end);
-                if (! $active && (! $opened || ! $prior)) {
+                if (! $opened || (! $active && ! $prior && $entry->invoicePayments->isEmpty() && $entry->invoiceRefunds->isEmpty())) {
                     continue;
-                }
-                if ($entry->invoice_payment_schedule_uuid && $entry->invoicePaymentSchedule?->invoice_uuid !== $entry->uuid) {
-                    throw ValidationException::withMessages(['export' => __('Check the payment schedule on invoice :invoice.', ['invoice' => $entry->invoice_number])]);
                 }
                 $student = $entry->student;
                 if (! $student || $student->merged_into_uuid) {
@@ -71,40 +70,68 @@ final class StudentReceivables
                     'payments' => 0, 'refunds' => 0,
                 ];
                 $row = &$rows[$student->uuid];
-                $due = $entry->invoicePaymentSchedule?->amount ?? $entry->amount_due;
-                $opening = $prior ? $due : 0;
+                $openingDue = $prior ? $this->dueAt($entry, $start) : 0;
+                $closingDue = $active && $date < $cutoff ? $this->dueAt($entry, $cutoff) : 0;
+                $opening = $openingDue;
+                $payments = $refunds = 0;
+                $newCharges = 0;
                 if (! $prior && $date < $cutoff) {
+                    $newCharges = $entry->amount_due;
                     $row['charges'] += $entry->amount_due + $entry->discount_total;
                     $row['discounts'] += $entry->discount_total;
-                    $row['adjustments'] += $due - $entry->amount_due;
                 }
 
                 // Use recorded dates, never today's paid flag or cached remaining balance.
                 foreach ($entry->invoicePayments as $payment) {
                     if ($payment->paid_at->toDateString() < $start) {
                         $opening -= $payment->amount;
-                    } elseif ($active) {
-                        $row['payments'] += $payment->amount;
+                    } else {
+                        $payments += $payment->amount;
                     }
                 }
                 foreach ($entry->invoiceRefunds as $refund) {
                     if ($refund->refunded_at->toDateString() < $start) {
                         $opening += $refund->amount;
-                    } elseif ($active) {
-                        $row['refunds'] += $refund->amount;
+                    } else {
+                        $refunds += $refund->amount;
                     }
                 }
                 $row['opening'] += $opening;
-                if (! $active) {
-                    // Reverse the balance that was still open before a cancellation or void.
-                    $row['adjustments'] -= $opening;
-                }
+                $row['payments'] += $payments;
+                $row['refunds'] += $refunds;
+                // Preserve cash activity and reverse only the unpaid portion on cancellation.
+                $row['adjustments'] += $active
+                    ? $closingDue - $openingDue - $newCharges
+                    : -($opening + $newCharges - $payments + $refunds);
                 unset($row);
             }
         }
 
         return collect($rows)->filter(fn ($row) => array_filter(array_slice($row, 2)))
             ->sortBy([['name', 'asc'], ['number', 'asc']])->values()->all();
+    }
+
+    private function dueAt(Invoice $invoice, string $boundary): int
+    {
+        // A term-linked payment selects its schedule. A later choice must not
+        // rewrite the opening balance. Payments are ordered newest first.
+        if ($invoice->has_schedule_payments) {
+            $payment = $invoice->invoicePayments->first(fn ($p) => $p->invoice_payment_term_uuid && $p->paid_at->toDateString() < $boundary);
+            if (! $payment) {
+                return $invoice->amount_due;
+            }
+            $schedule = $payment->invoicePaymentSchedule;
+        } elseif ($invoice->invoice_payment_schedule_uuid) {
+            $schedule = $invoice->invoicePaymentSchedule;
+        } else {
+            return $invoice->amount_due;
+        }
+
+        if ($schedule?->invoice_uuid !== $invoice->uuid) {
+            throw ValidationException::withMessages(['export' => __('Check the payment schedule on invoice :invoice.', ['invoice' => $invoice->invoice_number])]);
+        }
+
+        return $schedule->amount;
     }
 
     private function activeAt(Invoice $invoice, CarbonImmutable $boundary): bool
@@ -116,11 +143,17 @@ final class StudentReceivables
     private function checkAllocations(Invoice $invoice): void
     {
         $children = $invoice->children->filter(fn ($child) => $this->activeAt($child, $this->end));
-        $allocations = $children->flatMap->invoicePayments->whereNotNull('parent_uuid')->groupBy('parent_uuid');
+        $allocations = $invoice->children->flatMap->invoicePayments->whereNotNull('parent_uuid')->groupBy('parent_uuid');
         $unallocated = $invoice->invoicePayments->contains(fn ($payment) => $payment->amount !== $allocations->get($payment->uuid, collect())->sum('amount'));
-        if ($children->isEmpty() || $unallocated || $invoice->invoiceRefunds->isNotEmpty()
+        // The stored parent total is recalculated after a child is voided.
+        // Check the cache against today's children and use dated child amounts for the report.
+        $currentTotal = $invoice->countableChildren()->sum('amount_due');
+        $cutoff = $this->end->toDateString();
+        $scheduleDelta = $this->dueAt($invoice, $cutoff) - $invoice->amount_due;
+        $childDelta = $children->sum(fn ($child) => $this->dueAt($child, $cutoff) - $child->amount_due);
+        if ($invoice->amount_due !== $currentTotal || $unallocated || $invoice->invoiceRefunds->isNotEmpty()
             || $allocations->keys()->diff($invoice->invoicePayments->pluck('uuid'))->isNotEmpty()
-            || ($invoice->invoicePaymentSchedule?->amount ?? $invoice->amount_due) !== $children->sum(fn ($child) => $child->invoicePaymentSchedule?->amount ?? $child->amount_due)) {
+            || $scheduleDelta !== $childDelta) {
             throw ValidationException::withMessages(['export' => __('Check the student allocations on combined invoice :invoice. Its charges, payments or refunds cannot be assigned to individual students.', ['invoice' => $invoice->invoice_number])]);
         }
     }
