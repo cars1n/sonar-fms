@@ -48,8 +48,6 @@ class InforSettingsController extends Controller
             'scholarship_accounts' => ['sometimes', 'array'],
             'scholarship_accounts.*' => $offset,
             'tax_account' => $offset,
-            'manual_fee_account' => $offset,
-            'manual_payment_account' => $offset,
             'use_fee_codes' => ['required', 'boolean'],
             'fee_accounts' => ['present', 'array'],
             'fee_accounts.*' => $offset,

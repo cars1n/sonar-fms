@@ -225,6 +225,8 @@ Route::middleware('tenant')->group(function () {
                     ->name('invoices.index');
                 Route::get('/invoices/infor', [\App\Http\Controllers\InforJournalController::class, 'invoices'])
                     ->name('invoices.infor');
+                Route::get('/invoices/receivables', \App\Http\Controllers\ReceivablesController::class)
+                    ->name('invoices.receivables');
                 Route::post('/invoices', [\App\Http\Controllers\InvoiceController::class, 'store'])
                     ->name('invoices.store');
 

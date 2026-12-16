@@ -19,11 +19,17 @@ class InforJournalTest extends TestCase
 
     protected bool $signIn = true;
 
+    private Fee $tuition;
+
+    private PaymentMethod $method;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->user->setRelation('school', $this->school);
+        $this->tuition = $this->fee('2102');
+        $this->method = PaymentMethod::factory()->create();
     }
 
     public function test_downloads_all_eligible_school_invoices_for_the_month_with_saved_accounts(): void
@@ -155,7 +161,7 @@ class InforJournalTest extends TestCase
         $method = PaymentMethod::factory()->create();
         $this->school->update([
             'timezone' => 'America/New_York',
-            'infor_settings' => $this->settings(['payment_accounts' => [$method->id => '1013']]),
+            'infor_settings' => $this->settings(['payment_accounts' => [$method->id => '1013', $this->method->id => '1010']]),
         ]);
 
         $invoice = $this->invoice('001');
@@ -233,7 +239,7 @@ class InforJournalTest extends TestCase
     public function test_a_missing_mapping_or_unbalanced_source_prevents_a_partial_download(): void
     {
         $this->assignPermission('view', Invoice::class);
-        $this->school->update(['infor_settings' => $this->settings(['use_fee_codes' => false])]);
+        $this->school->update(['infor_settings' => $this->settings(['use_fee_codes' => false, 'fee_accounts' => [$this->tuition->id => '2102']])]);
         $this->invoice('001');
         $invoice = $this->invoice('002', $this->fee('2102'));
         $url = route('invoices.infor', ['month' => '2024-08']);
@@ -293,8 +299,8 @@ class InforJournalTest extends TestCase
         $this->assignPermission('view', Invoice::class);
         $this->assignPermission('view', InvoicePayment::class);
         $this->school->update(['infor_settings' => $this->settings([
-            'manual_fee_account' => '1116',
-            'manual_payment_account' => '1116',
+            'fee_accounts' => [$this->tuition->id => '1116'],
+            'payment_accounts' => [$this->method->id => '1116'],
         ])]);
         $invoice = $this->invoice('001');
         $this->payment($invoice, 10000, '2024-08-15 00:00:00');
@@ -305,7 +311,27 @@ class InforJournalTest extends TestCase
 
         $this->getJson(route('payments.infor', ['month' => '2024-08']))
             ->assertUnprocessable()
-            ->assertJsonPath('errors.export.0', 'Choose an account other than receivables for Payment received on invoice DEMO-001.');
+            ->assertJsonPath('errors.export.0', 'Choose an account other than receivables for Cash/check on invoice DEMO-001.');
+    }
+
+    public function test_legacy_fallback_accounts_cannot_hide_missing_fees_and_payment_methods(): void
+    {
+        $this->assignPermission('view', Invoice::class);
+        $this->assignPermission('view', InvoicePayment::class);
+        $settings = $this->settings(['manual_fee_account' => '2102', 'manual_payment_account' => '1010']);
+        $this->school->update(['infor_settings' => $settings]);
+        $invoice = $this->invoice('001');
+        $invoice->invoiceItems()->update(['fee_id' => null]);
+        $this->payment($invoice, 10000, '2024-08-15', ['payment_method_id' => null]);
+        $this->getJson(route('invoices.infor', ['month' => '2024-08']))->assertUnprocessable()
+            ->assertJsonPath('errors.export.0', 'Select a Sonar fee for Tuition & activities on invoice DEMO-001 before exporting to Infor.');
+        $this->getJson(route('payments.infor', ['month' => '2024-08']))->assertUnprocessable()
+            ->assertJsonPath('errors.export.0', 'Select a payment method for the 2024-08-15 payment on invoice DEMO-001 before exporting to Infor.');
+        $this->user->allow('edit school settings');
+        \Bouncer::refreshFor($this->user);
+        $this->put(route('settings.school.infor.update'), $settings)->assertSessionHas('success');
+        $this->assertArrayNotHasKey('manual_fee_account', $this->school->fresh()->infor_settings);
+        $this->assertArrayNotHasKey('manual_payment_account', $this->school->fresh()->infor_settings);
     }
 
     public function test_download_uses_the_current_month_and_handles_unconfigured_and_empty_schools(): void
@@ -361,11 +387,9 @@ class InforJournalTest extends TestCase
             'receivable_account' => '1116',
             'discount_account' => '2103',
             'tax_account' => '2200',
-            'manual_fee_account' => '2102',
-            'manual_payment_account' => '1010',
             'use_fee_codes' => true,
             'fee_accounts' => [],
-            'payment_accounts' => [],
+            'payment_accounts' => [$this->method->id => '1010'],
         ], $overrides);
     }
 
@@ -384,7 +408,7 @@ class InforJournalTest extends TestCase
             'name' => 'Tuition & activities',
             'quantity' => 1,
             'amount_per_unit' => 100001,
-            'fee_id' => $fee?->id,
+            'fee_id' => ($fee ?? $this->tuition)->id,
         ]));
 
         return $invoice;
@@ -396,6 +420,7 @@ class InforJournalTest extends TestCase
             'school_id' => $invoice->school_id,
             'tenant_id' => $invoice->tenant_id,
             'recorded_by' => $this->user->uuid,
+            'payment_method_id' => $this->method->id,
             'amount' => $amount,
             'paid_at' => $date,
         ], $overrides));

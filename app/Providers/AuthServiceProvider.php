@@ -33,6 +33,10 @@ class AuthServiceProvider extends ServiceProvider
 
         Gate::define('manage tenancy', fn (User $user) => $user->manages_tenancy);
 
+        Gate::define('download receivables', fn (User $user) => $user->can('view', Invoice::class)
+            && $user->can('view', InvoicePayment::class)
+            && $user->can('view', InvoiceRefund::class));
+
         Gate::define(
             'view invoice',
             fn (User $user, Invoice $invoice) => $user->canViewInvoice($invoice)

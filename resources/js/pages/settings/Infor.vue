@@ -138,6 +138,7 @@
 
           <fieldset v-if="fees.length">
             <legend class="mb-3 text-lg font-medium">{{ __('Fee accounts') }}</legend>
+            <HelpText class="mb-3">{{ __('Link each charge to a Sonar fee on the invoice before exporting to Infor.') }}</HelpText>
             <CheckboxWrapper class="mb-3">
               <Checkbox id="use_fee_codes" v-model:checked="form.use_fee_codes" />
               <Label for="use_fee_codes">{{ __('Use existing Sonar fee codes where an Infor account is blank') }}</Label>
@@ -160,8 +161,13 @@
             </div>
           </fieldset>
 
-          <fieldset v-if="paymentMethods.length">
+          <fieldset>
             <legend class="mb-3 text-lg font-medium">{{ __('Payment method accounts') }}</legend>
+            <HelpText class="mb-3">
+              {{ paymentMethods.length
+                ? __('Each payment needs a payment method with an Infor account before you can export collections.')
+                : __('Add a payment method in School settings, then enter its Infor account here. Assign a method to each payment before exporting collections.') }}
+            </HelpText>
             <Alert v-if="form.errors.payment_accounts" role="alert" level="error" class="mb-3">{{ form.errors.payment_accounts }}</Alert>
             <div class="divide-y divide-gray-200 dark:divide-gray-700">
               <div v-for="method in paymentMethods" :key="method.id" class="grid items-start gap-2 py-2 sm:grid-cols-2 sm:items-center">
@@ -213,8 +219,6 @@ const form = useForm({
   receivable_account: '',
   discount_account: '',
   tax_account: '',
-  manual_fee_account: '',
-  manual_payment_account: '',
   use_fee_codes: false,
   ...props.settings,
   scholarship_accounts: Object.fromEntries(props.scholarships.map(award => [award.id, props.settings.scholarship_accounts?.[award.id] ?? ''])),
@@ -242,8 +246,6 @@ const accountFields = [
     help: __('Enter the separate account number Infor uses for reporting and balancing imports.'),
   },
   { name: 'tax_account', label: __('Tax') },
-  { name: 'manual_fee_account', label: __('Manual invoice items'), help: __('Used for items without a Sonar fee.') },
-  { name: 'manual_payment_account', label: __('Payments without a method'), help: __('Used when a payment has no recorded payment method.') },
 ]
 const formatter = new Intl.DateTimeFormat(undefined, { month: 'long', timeZone: 'UTC' })
 const months = Array.from({ length: 12 }, (_, index) => formatter.format(new Date(Date.UTC(2024, index, 1))))

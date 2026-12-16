@@ -36,10 +36,17 @@ class InforJournal
             ];
 
             foreach ($entry->invoiceItems->sortBy('uuid') as $item) {
-                $account = $item->fee_id
-                    ? ($settings['fee_accounts'][$item->fee_id] ?? ($settings['use_fee_codes'] ? $item->fee?->code : null))
-                    : ($settings['manual_fee_account'] ?? null);
-                $entryLines[] = self::line($item->name, -$item->calculateTotal(), $account);
+                $amount = $item->calculateTotal();
+                if (! $amount) {
+                    continue;
+                }
+                if (! $item->fee || $item->fee->school_id !== $entry->school_id) {
+                    self::fail(__('Select a Sonar fee for :item on invoice :invoice before exporting to Infor.', [
+                        'item' => $item->name, 'invoice' => $entry->invoice_number,
+                    ]));
+                }
+                $account = $settings['fee_accounts'][$item->fee_id] ?? ($settings['use_fee_codes'] ? $item->fee->code : null);
+                $entryLines[] = self::line($item->name, -$amount, $account);
             }
 
             array_push($entryLines, ...self::discountLines($entry, $settings));
@@ -126,11 +133,13 @@ class InforJournal
         $allocations = $invoice->is_parent
             ? $payment->allocations->filter(fn (InvoicePayment $allocation) => $allocation->invoice?->parent_uuid === $invoice->uuid)
             : collect([$payment]);
-        $account = $payment->payment_method_id
-            ? ($settings['payment_accounts'][$payment->payment_method_id] ?? null)
-            : ($settings['manual_payment_account'] ?? null);
-
-        $lines = [self::line($payment->paymentMethod?->name ?: __('Payment received'), $payment->amount, $account)];
+        if (! $payment->paymentMethod || $payment->paymentMethod->school_id !== $payment->school_id) {
+            self::fail(__('Select a payment method for the :date payment on invoice :invoice before exporting to Infor.', [
+                'date' => $date->toDateString(), 'invoice' => $invoice->invoice_number,
+            ]));
+        }
+        $account = $settings['payment_accounts'][$payment->payment_method_id] ?? null;
+        $lines = [self::line($payment->paymentMethod->name, $payment->amount, $account)];
 
         foreach ($allocations as $allocation) {
             $lines[] = self::receivableLine(

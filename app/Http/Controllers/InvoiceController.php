@@ -51,6 +51,7 @@ class InvoiceController extends Controller
             'invoices' => InvoiceResource::collection($invoices),
             'inforExport' => [
                 'endpoint' => route('invoices.infor'),
+                'receivablesUrl' => $user->can('download receivables') ? route('invoices.receivables') : null,
                 'month' => now($request->school()->timezone)->format('Y-m'),
                 'configured' => (bool) $request->school()->infor_settings,
                 'settingsUrl' => $user->can('edit school settings') ? route('settings.school.infor') : null,
