@@ -28,7 +28,7 @@ final class StudentReceivables
             'student' => fn ($q) => $q->where('school_id', $schoolId),
             'invoicePaymentSchedule',
             'invoicePayments' => fn ($q) => $q->where('school_id', $schoolId)->where('paid_at', '<', $cutoff)
-                ->with('invoicePaymentSchedule')->orderByDesc('created_at')->orderByDesc('uuid'),
+                ->with('invoicePaymentSchedule')->reorder('created_at', 'desc')->orderByDesc('uuid'),
             // Refunds are UTC instants, unlike the calendar dates stored for payments.
             'invoiceRefunds' => fn ($q) => $q->where('school_id', $schoolId)->where('refunded_at', '<', $this->end->utc()),
         ];
@@ -123,7 +123,8 @@ final class StudentReceivables
     private function dueAt(Invoice $invoice, string $boundary): int
     {
         // A term-linked payment selects its schedule. A later choice must not
-        // rewrite the opening balance. Payments are ordered newest first.
+        // rewrite the opening balance. The last recorded choice wins among
+        // payments dated before the cutoff, including backdated entries.
         if ($invoice->has_schedule_payments) {
             $payment = $invoice->invoicePayments->first(fn ($p) => $p->invoice_payment_term_uuid && $p->paid_at->toDateString() < $boundary);
             if (! $payment) {

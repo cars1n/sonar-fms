@@ -200,6 +200,24 @@ class ReceivablesTest extends TestCase
         $this->assertEquals(0, $this->download('2024-09')->getCell('I4')->getCalculatedValue());
     }
 
+    public function test_a_backdated_payment_can_select_a_new_schedule(): void
+    {
+        $this->finance();
+        $invoice = $this->invoice($this->createStudent());
+        foreach (['2024-08-20' => 50000, '2024-08-10' => 47500] as $date => $amount) {
+            $schedule = InvoicePaymentSchedule::factory()->create(['invoice_uuid' => $invoice->uuid, 'amount' => $amount]);
+            $term = InvoicePaymentTerm::factory()->create([
+                'invoice_uuid' => $invoice->uuid, 'invoice_payment_schedule_uuid' => $schedule->uuid, 'due_at' => '2024-08-31',
+            ]);
+            $invoice->forceFill(['invoice_payment_schedule_uuid' => $schedule->uuid])->saveQuietly();
+            $this->payment($invoice, 10000, $date)->forceFill([
+                'invoice_payment_term_uuid' => $term->uuid,
+                'created_at' => $amount === 50000 ? '2024-08-21' : '2024-08-22',
+            ])->saveQuietly();
+        }
+        $this->assertEquals([0, 500, 0, -25, 200, 0, 275], $this->download()->rangeToArray('C6:I6', null, true, false)[0]);
+    }
+
     private function finance(): void
     {
         foreach ([Invoice::class, InvoicePayment::class, InvoiceRefund::class] as $model) {
