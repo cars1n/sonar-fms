@@ -177,6 +177,29 @@ class ReceivablesTest extends TestCase
         $this->assertEquals([0, 0, 0, -100, 0, 100, 0], $this->download()->rangeToArray('C6:I6', null, true, false)[0]);
     }
 
+    public function test_school_midnight_separates_refunds_from_the_previous_month(): void
+    {
+        $this->finance();
+        $invoice = $this->invoice($this->createStudent(), ['invoice_date' => '2024-07-01']);
+        $this->payment($invoice, 50000, '2024-07-01');
+        foreach (['2024-07-31 16:00:00' => 1000, '2024-08-31 16:00:00' => 2000] as $utc => $amount) {
+            $invoice->invoiceRefunds()->save(InvoiceRefund::factory()->make(['amount' => $amount, 'refunded_at' => $utc]));
+        }
+        $this->assertEquals([0, 0, 0, 0, 0, 10, 10], $this->download()->rangeToArray('C6:I6', null, true, false)[0]);
+        $this->assertEquals([10, 0, 0, 0, 0, 20, 30], $this->download('2024-09')->rangeToArray('C6:I6', null, true, false)[0]);
+    }
+
+    public function test_unallocated_parent_refunds_block_a_partial_report_even_after_cancellation(): void
+    {
+        $this->finance();
+        $student = $this->createStudent();
+        $parent = $this->invoice(null, ['is_parent' => true, 'canceled_at' => '2024-08-30']);
+        $this->invoice($student, ['parent_uuid' => $parent->uuid]);
+        $parent->invoiceRefunds()->save(InvoiceRefund::factory()->make(['amount' => 1000, 'refunded_at' => '2024-08-29']));
+        $this->getJson(route('invoices.receivables', ['month' => '2024-08']))->assertUnprocessable()->assertJsonValidationErrors('export');
+        $this->assertEquals(0, $this->download('2024-09')->getCell('I4')->getCalculatedValue());
+    }
+
     private function finance(): void
     {
         foreach ([Invoice::class, InvoicePayment::class, InvoiceRefund::class] as $model) {

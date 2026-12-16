@@ -29,7 +29,8 @@ final class StudentReceivables
             'invoicePaymentSchedule',
             'invoicePayments' => fn ($q) => $q->where('school_id', $schoolId)->where('paid_at', '<', $cutoff)
                 ->with('invoicePaymentSchedule')->orderByDesc('created_at')->orderByDesc('uuid'),
-            'invoiceRefunds' => fn ($q) => $q->where('school_id', $schoolId)->where('refunded_at', '<', $cutoff),
+            // Refunds are UTC instants, unlike the calendar dates stored for payments.
+            'invoiceRefunds' => fn ($q) => $q->where('school_id', $schoolId)->where('refunded_at', '<', $this->end->utc()),
         ];
         // The invoice date determines the charge month, as in the Infor journal.
         // A payment received before the invoice date is a credit until that month.
@@ -48,7 +49,7 @@ final class StudentReceivables
 
         foreach ($invoices as $invoice) {
             $entries = $invoice->is_parent ? $invoice->children : collect([$invoice]);
-            if ($invoice->is_parent && $this->activeAt($invoice, $this->end)) {
+            if ($invoice->is_parent) {
                 $this->checkAllocations($invoice);
             }
 
@@ -93,7 +94,7 @@ final class StudentReceivables
                     }
                 }
                 foreach ($entry->invoiceRefunds as $refund) {
-                    if ($refund->refunded_at->toDateString() < $start) {
+                    if ($refund->refunded_at < $this->start) {
                         $opening += $refund->amount;
                     } else {
                         $refunds += $refund->amount;
@@ -150,18 +151,29 @@ final class StudentReceivables
 
     private function checkAllocations(Invoice $invoice): void
     {
+        // An earlier cancellation already cleared the opening balance. Only
+        // cash movements in this period still need to be allocated in that case.
+        $wasActive = $this->activeAt($invoice, $this->start);
+        $start = $this->start->toDateString();
+        $inScope = fn ($payment) => $wasActive || $payment->paid_at->toDateString() >= $start;
+        $payments = $invoice->invoicePayments->filter($inScope);
+        $parentRefund = $invoice->invoiceRefunds->contains(fn ($refund) => $wasActive || $refund->refunded_at >= $this->start);
+        $allocations = $invoice->children->flatMap->invoicePayments->whereNotNull('parent_uuid')->filter($inScope)->groupBy('parent_uuid');
+        $unallocated = $payments->contains(fn ($payment) => $payment->amount !== $allocations->get($payment->uuid, collect())->sum('amount'));
+        if ($unallocated || $parentRefund || $allocations->keys()->diff($payments->pluck('uuid'))->isNotEmpty()) {
+            throw ValidationException::withMessages(['export' => __('Check the payment and refund allocations on combined invoice :invoice before downloading receivables.', ['invoice' => $invoice->invoice_number])]);
+        }
+        if (! $this->activeAt($invoice, $this->end)) {
+            return;
+        }
         $children = $invoice->children->filter(fn ($child) => $this->activeAt($child, $this->end));
-        $allocations = $invoice->children->flatMap->invoicePayments->whereNotNull('parent_uuid')->groupBy('parent_uuid');
-        $unallocated = $invoice->invoicePayments->contains(fn ($payment) => $payment->amount !== $allocations->get($payment->uuid, collect())->sum('amount'));
         // The stored parent total is recalculated after a child is voided.
         // Check the cache against today's children and use dated child amounts for the report.
         $currentTotal = $invoice->countableChildren()->sum('amount_due');
         $cutoff = $this->end->toDateString();
         $scheduleDelta = $this->dueAt($invoice, $cutoff) - $invoice->amount_due;
         $childDelta = $children->sum(fn ($child) => $this->dueAt($child, $cutoff) - $child->amount_due);
-        if ($invoice->amount_due !== $currentTotal || $unallocated || $invoice->invoiceRefunds->isNotEmpty()
-            || $allocations->keys()->diff($invoice->invoicePayments->pluck('uuid'))->isNotEmpty()
-            || $scheduleDelta !== $childDelta) {
+        if ($invoice->amount_due !== $currentTotal || $scheduleDelta !== $childDelta) {
             throw ValidationException::withMessages(['export' => __('Check the student allocations on combined invoice :invoice. Its charges, payments or refunds cannot be assigned to individual students.', ['invoice' => $invoice->invoice_number])]);
         }
     }
