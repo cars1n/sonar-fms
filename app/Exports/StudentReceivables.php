@@ -174,7 +174,9 @@ final class StudentReceivables
         $cutoff = $this->end->toDateString();
         $scheduleDelta = $this->dueAt($invoice, $cutoff) - $invoice->amount_due;
         $childDelta = $children->sum(fn ($child) => $this->dueAt($child, $cutoff) - $child->amount_due);
-        if ($invoice->amount_due !== $currentTotal || $scheduleDelta !== $childDelta) {
+        // Combining preserves any schedules already selected on the children.
+        // Only a separate parent adjustment needs a matching student allocation.
+        if ($invoice->amount_due !== $currentTotal || ($scheduleDelta !== 0 && $scheduleDelta !== $childDelta)) {
             throw ValidationException::withMessages(['export' => __('Check the student allocations on combined invoice :invoice. Its charges, payments or refunds cannot be assigned to individual students.', ['invoice' => $invoice->invoice_number])]);
         }
     }

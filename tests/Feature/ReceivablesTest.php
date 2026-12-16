@@ -218,6 +218,21 @@ class ReceivablesTest extends TestCase
         $this->assertEquals([0, 500, 0, -25, 200, 0, 275], $this->download()->rangeToArray('C6:I6', null, true, false)[0]);
     }
 
+    public function test_combining_preserves_an_existing_student_schedule_discount(): void
+    {
+        $this->finance();
+        $student = $this->createStudent(['first_name' => 'Anna']);
+        $parent = $this->invoice(null, ['is_parent' => true, 'amount_due' => 100000]);
+        $child = $this->invoice($student, ['parent_uuid' => $parent->uuid]);
+        $this->invoice($this->createStudent(['first_name' => 'Ben']), ['parent_uuid' => $parent->uuid]);
+        $schedule = InvoicePaymentSchedule::factory()->create(['invoice_uuid' => $child->uuid, 'amount' => 47500]);
+        $child->forceFill(['invoice_payment_schedule_uuid' => $schedule->uuid])->saveQuietly();
+        $sheet = $this->download();
+        $this->assertEquals(975, $sheet->getCell('I4')->getCalculatedValue());
+        $this->assertEquals(475, $sheet->getCell('I6')->getCalculatedValue());
+        $this->assertEquals(500, $sheet->getCell('I7')->getCalculatedValue());
+    }
+
     private function finance(): void
     {
         foreach ([Invoice::class, InvoicePayment::class, InvoiceRefund::class] as $model) {
