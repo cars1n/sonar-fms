@@ -36,6 +36,7 @@ final class StudentReceivables
         $invoices = $this->school->invoices()->notAChild()
             ->where('published_at', '<=', now())
             ->where(fn ($query) => $query->where('invoice_date', '<', $cutoff)
+                ->orWhereHas('children', fn ($child) => $child->where('school_id', $schoolId)->where('invoice_date', '<', $cutoff))
                 ->orWhereHas('invoicePayments', $relations['invoicePayments'])
                 ->orWhereHas('invoiceRefunds', $relations['invoiceRefunds'])
                 ->orWhereHas('children.invoicePayments', $relations['invoicePayments'])
@@ -46,17 +47,19 @@ final class StudentReceivables
             ->lazyById(200, 'uuid');
 
         foreach ($invoices as $invoice) {
-            $date = $invoice->invoice_date->toDateString();
-            $prior = $date < $start;
             $entries = $invoice->is_parent ? $invoice->children : collect([$invoice]);
             if ($invoice->is_parent && $this->activeAt($invoice, $this->end)) {
                 $this->checkAllocations($invoice);
             }
 
             foreach ($entries as $entry) {
+                // Combining statements does not move an existing charge into the parent month.
+                $date = ($entry->invoice_date ?? $invoice->invoice_date)->toDateString();
+                $prior = $date < $start;
                 $opened = $this->activeAt($invoice, $this->start) && $this->activeAt($entry, $this->start);
                 $active = $this->activeAt($invoice, $this->end) && $this->activeAt($entry, $this->end);
-                if (! $opened || (! $active && ! $prior && $entry->invoicePayments->isEmpty() && $entry->invoiceRefunds->isEmpty())) {
+                if ((! $active || $date >= $cutoff) && (! $opened || ! $prior)
+                    && $entry->invoicePayments->isEmpty() && $entry->invoiceRefunds->isEmpty()) {
                     continue;
                 }
                 $student = $entry->student;
@@ -70,12 +73,12 @@ final class StudentReceivables
                     'payments' => 0, 'refunds' => 0,
                 ];
                 $row = &$rows[$student->uuid];
-                $openingDue = $prior ? $this->dueAt($entry, $start) : 0;
+                $openingDue = $opened && $prior ? $this->dueAt($entry, $start) : 0;
                 $closingDue = $active && $date < $cutoff ? $this->dueAt($entry, $cutoff) : 0;
                 $opening = $openingDue;
                 $payments = $refunds = 0;
                 $newCharges = 0;
-                if (! $prior && $date < $cutoff) {
+                if ($opened && ! $prior && $date < $cutoff) {
                     $newCharges = $entry->amount_due;
                     $row['charges'] += $entry->amount_due + $entry->discount_total;
                     $row['discounts'] += $entry->discount_total;
@@ -95,6 +98,11 @@ final class StudentReceivables
                     } else {
                         $refunds += $refund->amount;
                     }
+                }
+                // A prior cancellation already cleared the balance. Later cash
+                // movements remain visible with an offsetting adjustment.
+                if (! $opened) {
+                    $opening = 0;
                 }
                 $row['opening'] += $opening;
                 $row['payments'] += $payments;

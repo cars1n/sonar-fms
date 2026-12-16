@@ -158,6 +158,25 @@ class ReceivablesTest extends TestCase
         $this->assertEquals(500, $this->download('2024-09')->getCell('I4')->getCalculatedValue());
     }
 
+    public function test_combining_invoices_preserves_the_original_charge_dates(): void
+    {
+        $this->finance();
+        $student = $this->createStudent();
+        $parent = $this->invoice(null, ['is_parent' => true, 'invoice_date' => '2024-09-15']);
+        $this->invoice($student, ['parent_uuid' => $parent->uuid, 'invoice_date' => '2024-08-01']);
+        $this->assertEquals(500, $this->download()->getCell('I4')->getCalculatedValue());
+        $this->assertEquals([500, 0], $this->download('2024-09')->rangeToArray('C6:D6', null, true, false)[0]);
+    }
+
+    public function test_refund_after_a_previous_cancellation_is_visible_without_reopening_the_debt(): void
+    {
+        $this->finance();
+        $invoice = $this->invoice($this->createStudent(), ['invoice_date' => '2024-07-01', 'canceled_at' => '2024-07-25']);
+        $this->payment($invoice, 10000, '2024-07-10');
+        $invoice->invoiceRefunds()->save(InvoiceRefund::factory()->make(['amount' => 10000, 'refunded_at' => '2024-08-03']));
+        $this->assertEquals([0, 0, 0, -100, 0, 100, 0], $this->download()->rangeToArray('C6:I6', null, true, false)[0]);
+    }
+
     private function finance(): void
     {
         foreach ([Invoice::class, InvoicePayment::class, InvoiceRefund::class] as $model) {
