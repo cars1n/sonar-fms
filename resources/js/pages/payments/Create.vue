@@ -66,7 +66,7 @@
             <InputWrap :error="form.errors.payment_method_id">
               <Label for="payment_method_id">{{ __('Payment method') }}</Label>
               <PaymentMethodSelector v-model="form.payment_method_id" id="payment_method_id" />
-              <HelpText>{{ __("Associating a payment method isn't required, but could be helpful for record keeping.") }} <Link href="/payment-methods">{{ __("Manage payment methods") }}.</Link></HelpText>
+              <HelpText>{{ __("Select how the payment was received. Infor exports require a payment method with a linked account.") }} <Link href="/payment-methods">{{ __("Manage payment methods") }}.</Link></HelpText>
             </InputWrap>
 
             <InputWrap :error="form.errors.transaction_details">

@@ -104,7 +104,7 @@ class PaymentMethod extends Model
         return $this->paymentMethodDriver;
     }
 
-    public static function getListForSchool(School $school): array
+    public static function getListForSchool(School $school, bool $includeUnconfigured = false): array
     {
         $paymentMethods = $school
             ->paymentMethods()
@@ -114,11 +114,11 @@ class PaymentMethod extends Model
 
         return array_reduce(
             PaymentMethod::getAllDrivers(),
-            function (array $methods, PaymentMethodDriver $driver) use ($paymentMethods) {
+            function (array $methods, PaymentMethodDriver $driver) use ($paymentMethods, $includeUnconfigured) {
                 /** @var static $paymentMethod */
                 $paymentMethod = $paymentMethods->get($driver->key(), new PaymentMethod);
 
-                if (! $paymentMethod->id) {
+                if (! $includeUnconfigured && ! $paymentMethod->id) {
                     return $methods;
                 }
 

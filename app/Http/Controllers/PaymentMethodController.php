@@ -34,12 +34,14 @@ class PaymentMethodController extends Controller
                 'route' => route('payment-methods.index'),
             ],
         ];
-        $drivers = PaymentMethod::getListForSchool($request->school());
+        $drivers = PaymentMethod::getListForSchool($request->school(), includeUnconfigured: true);
 
         return inertia('payment-methods/Index', [
             'title' => $title,
             'breadcrumbs' => $breadcrumbs,
             'paymentMethods' => PaymentMethodDriverResource::collection($drivers),
+            'canCreate' => $request->user()->can('create', PaymentMethod::class),
+            'canUpdate' => $request->user()->can('update', PaymentMethod::class),
         ])->withViewData(compact('title'));
     }
 

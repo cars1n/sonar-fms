@@ -5,12 +5,12 @@ import { computed } from 'vue'
 export default (form) => {
   const { fees } = fetchesFees()
 
-  const addInvoiceLineItem = () => {
+  const addInvoiceLineItem = ({ fee_id = null, name = null, amount_per_unit = null } = {}) => {
     form.items.push({
       id: nanoid(),
-      fee_id: null,
-      name: null,
-      amount_per_unit: null,
+      fee_id,
+      name,
+      amount_per_unit,
       quantity: 1,
     })
   }

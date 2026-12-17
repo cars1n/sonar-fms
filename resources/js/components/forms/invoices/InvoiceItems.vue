@@ -4,7 +4,7 @@
       {{ __('Invoice line items') }}<req />
     </CardSectionHeader>
     <HelpText class="text-sm mt-1">
-      {{ __('Add line items to the build the invoice and total receivable amount.') }}
+      {{ __('Add each charge separately. For partial tuition, enter the amount the student owes for that period.') }}
     </HelpText>
   </div>
 
@@ -33,11 +33,11 @@
                     :key="fee.id"
                     :value="fee.id"
                   >
-                    {{ fee.name }}{{ fee.code ? ` (${fee.code})` : '' }} - {{ fee.amount_formatted }}
+                    {{ fee.name }}{{ fee.code ? ` (${fee.code})` : '' }} - {{ displayCurrency(fee.amount) }}
                   </option>
                 </Select>
                 <HelpText>
-                  {{ __("Associating line items with a fee will help with reporting and syncing data, but isn't required.") }}
+                  {{ __("Select a school fee to include this charge in the Infor export.") }}
                 </HelpText>
               </InputWrap>
 
@@ -59,7 +59,7 @@
                 <Input v-model="item.quantity" :id="`quantity_${index}`" type="number" />
               </InputWrap>
 
-              <div class="flex justify-between items-center">
+              <div class="flex flex-wrap justify-between items-center gap-2">
                 <h4 class="font-bold">
                   {{ __('Line item total: :total', { total: displayCurrency(item.amount_per_unit * item.quantity) }) }}
                 </h4>
@@ -90,21 +90,35 @@
     </CardWrapper>
   </FadeIn>
 
-  <AddThingButton @click="addInvoiceLineItem">
-    {{ __('Add invoice line item') }}
-  </AddThingButton>
+  <div class="flex flex-wrap justify-center gap-x-3">
+    <AddThingButton @click="addInvoiceLineItem()">
+      {{ __('Add invoice line item') }}
+    </AddThingButton>
+    <AddThingButton ref="adjustmentTrigger" @click="showAdjustment = true">
+      {{ __('Add tuition adjustment') }}
+    </AddThingButton>
+  </div>
+
+  <TuitionAdjustmentModal
+    v-if="showAdjustment"
+    :fees="fees"
+    @add="addInvoiceLineItem"
+    @close="closeAdjustment"
+  />
 </template>
 
 <script>
-import { defineComponent } from 'vue'
+import { defineComponent, nextTick, ref } from 'vue'
 import invoiceItemForm from '@/composition/invoiceItemForm.js'
 import invoiceFormComponent from '@/composition/invoiceFormComponent.js'
 import InvoiceFormCollection from '@/mixins/InvoiceFormCollection.js'
 import AddThingButton from '@/components/forms/AddThingButton.vue'
+import TuitionAdjustmentModal from '@/components/modals/TuitionAdjustmentModal.vue'
 import Req from '@/components/forms/Req.vue'
 
 export default defineComponent({
   components: {
+    TuitionAdjustmentModal,
     Req,
     AddThingButton
   },
@@ -120,7 +134,17 @@ export default defineComponent({
       feeSelected
     } = invoiceItemForm(props.form)
 
+    const adjustmentTrigger = ref(null)
+    const showAdjustment = ref(false)
+    const closeAdjustment = () => {
+      showAdjustment.value = false
+      nextTick(() => adjustmentTrigger.value?.$el.querySelector('button')?.focus())
+    }
+
     return {
+      adjustmentTrigger,
+      showAdjustment,
+      closeAdjustment,
       localValue,
       displayCurrency,
       fees,

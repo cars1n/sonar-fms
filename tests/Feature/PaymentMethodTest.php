@@ -34,9 +34,39 @@ class PaymentMethodTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->has('title')
                 ->has('breadcrumbs')
-                ->has('paymentMethods')
+                ->has('paymentMethods', count(PaymentMethod::drivers()))
+                ->where('paymentMethods.0.key', 'bank_transfer')
+                ->where('paymentMethods.0.payment_method.id', null)
+                ->where('canCreate', false)
+                ->where('canUpdate', false)
                 ->component('payment-methods/Index')
             );
+    }
+
+    public function test_first_method_can_be_set_up_and_edited_without_exposing_unconfigured_methods_to_payments(): void
+    {
+        foreach (['view', 'create', 'update'] as $permission) {
+            $this->assignPermission($permission, PaymentMethod::class);
+        }
+        $this->getJson('/payment-methods/all')->assertOk()->assertExactJson([]);
+        $this->get(route('payment-methods.create', ['driver' => 'bank_transfer']))
+            ->assertInertia(fn (Assert $page) => $page->where('driver', 'bank_transfer'));
+
+        $data = ['driver' => 'bank_transfer', 'active' => true, 'show_on_invoice' => false, 'options' => []];
+        $this->post(route('payment-methods.store'), $data)->assertRedirect(route('payment-methods.index'));
+        $method = $this->school->paymentMethods()->sole();
+        $this->get(route('payment-methods.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('canCreate', true)
+                ->where('canUpdate', true)
+                ->where('paymentMethods.0.payment_method.id', $method->id)
+                ->where('paymentMethods.1.payment_method.id', null)
+            );
+        $this->getJson('/payment-methods/all')->assertOk()->assertJsonCount(1)
+            ->assertJsonPath('0.payment_method.id', $method->id);
+        $this->put(route('payment-methods.update', $method), ['active' => false] + $data)
+            ->assertRedirect(route('payment-methods.index'));
+        $this->assertFalse($method->fresh()->active);
     }
 
     public function test_can_access_create_page()

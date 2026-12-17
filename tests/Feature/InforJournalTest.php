@@ -9,6 +9,7 @@ use App\Models\InvoicePayment;
 use App\Models\InvoiceScholarship;
 use App\Models\PaymentMethod;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use SimpleXMLElement;
 use Tests\TestCase;
@@ -30,6 +31,56 @@ class InforJournalTest extends TestCase
         $this->user->setRelation('school', $this->school);
         $this->tuition = $this->fee('2102');
         $this->method = PaymentMethod::factory()->create();
+    }
+
+    public function test_prorated_quarters_keep_the_school_fee_mapping_and_individual_charges(): void
+    {
+        Queue::fake();
+        $this->assignPermission('create', Invoice::class);
+        $this->assignPermission('view', Invoice::class);
+        $student = $this->createStudent(['student_number' => 'DEMO123']);
+        $fee = $this->fee('TUI', ['name' => 'Tuition', 'amount' => 2000000]);
+        $this->school->update(['infor_settings' => $this->settings(['fee_accounts' => [$fee->id => '2102']])]);
+        $items = [];
+        foreach ([1, 2, 3, 4] as $quarter) {
+            $items[] = [
+                'id' => $this->uuid(),
+                'fee_id' => $fee->id,
+                'name' => "Q{$quarter} tuition",
+                'amount_per_unit' => $quarter === 1 ? 1000000 : 2000000,
+                'quantity' => 1,
+            ];
+        }
+
+        $this->post(route('students.invoices.store', $student), [
+            'students' => [$student->id],
+            'title' => 'Quarterly tuition',
+            'invoice_date' => '2024-08-09',
+            'available_at' => null,
+            'due_at' => null,
+            'term_id' => null,
+            'notify' => false,
+            'items' => $items,
+            'scholarships' => [],
+            'payment_schedules' => [],
+        ])->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $invoice = $student->invoices()->sole();
+        $this->assertSame(7000000, $invoice->amount_due);
+        $this->assertSame(2000000, $fee->fresh()->amount);
+        $invoice->forceFill(['published_at' => '2024-08-09'])->saveQuietly();
+        $response = $this->getJson(route('invoices.infor', ['month' => '2024-08']))->assertOk();
+        $lines = $this->journals(simplexml_load_string($response->streamedContent()))[$invoice->invoice_number];
+        $this->assertSame(['1116', '2102', '2102', '2102', '2102'], $this->values($lines, 'AccountCode'));
+        $this->assertSame('70000.00', (string) $lines[0]->BaseAmount);
+        $this->assertSame('DEMO123', (string) $lines[0]->AnalysisCode7);
+        $charges = collect(array_slice($lines, 1))->mapWithKeys(fn ($line) => [(string) $line->Description => (string) $line->BaseAmount]);
+        $this->assertSame([
+            'Q1 tuition' => '-10000.00',
+            'Q2 tuition' => '-20000.00',
+            'Q3 tuition' => '-20000.00',
+            'Q4 tuition' => '-20000.00',
+        ], $charges->sortKeys()->all());
     }
 
     public function test_downloads_all_eligible_school_invoices_for_the_month_with_saved_accounts(): void
