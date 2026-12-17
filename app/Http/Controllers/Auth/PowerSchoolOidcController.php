@@ -149,9 +149,10 @@ class PowerSchoolOidcController extends Controller
 
         $data = collect($claims);
         $persona = $data->get('usertype', $data->get('persona'));
-        abort_unless(is_string($persona) && $persona !== '', 403);
+        abort_unless(is_string($persona) && $persona, 403);
         $userType = UserFactory::getUserType($data);
-        if (! config("powerschool-auth.{$userType}.allowed", false)) {
+        if (! config("powerschool-auth.{$userType}.allowed", false)
+            || ! $this->hasValidIdentity($data, $userType)) {
             return $this->sendNotAllowedResponse();
         }
 
@@ -159,6 +160,34 @@ class PowerSchoolOidcController extends Controller
         auth()->guard(config("powerschool-auth.{$userType}.guard"))->login($user, $this->remember());
 
         return $this->sendLoginResponse($request, $user, $data);
+    }
+
+    private function hasValidIdentity(Collection $data, string $userType): bool
+    {
+        // The factory saves immediately, including when it finds an existing user.
+        $email = $data->get('email');
+        if (! is_string($email) || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return false;
+        }
+
+        // Each persona has aliases for one PowerSchool ID. An empty lookup would
+        // let firstOrNew select an unrelated user in the current tenant.
+        $identifiers = config("powerschool-auth.{$userType}.identifying_attributes", []);
+        $dcid = null;
+        foreach ($data->only(array_keys($identifiers)) as $value) {
+            if (! is_int($value) && ! is_string($value)) {
+                return false;
+            }
+
+            $digits = ltrim((string) $value, '0');
+            if (! ctype_digit($digits) || (string) (int) $digits !== $digits
+                || ($dcid !== null && $digits !== $dcid)) {
+                return false;
+            }
+            $dcid = $digits;
+        }
+
+        return $dcid !== null;
     }
 
     protected function authenticated(Request $request, User $user, Collection $data)

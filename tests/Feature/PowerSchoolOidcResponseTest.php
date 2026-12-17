@@ -196,7 +196,7 @@ class PowerSchoolOidcResponseTest extends TestCase
 
     public function test_valid_response_preserves_user_factory_guard_and_login_response(): void
     {
-        $this->provider(['id_token' => 'a.'.base64_encode('{"nonce":"synthetic-nonce","persona":"staff","sub":"synthetic-user"}').'.c']);
+        $this->provider(['id_token' => 'a.'.base64_encode('{"nonce":"synthetic-nonce","persona":"staff","sub":"synthetic-user","usersDCID":81234,"email":"staff@example.test"}').'.c']);
         config(['powerschool-auth.staff.allowed' => true, 'powerschool-auth.staff.guard' => 'web',
             'powerschool-auth.staff.model' => User::class]);
         $user = \Mockery::mock(User::class);
