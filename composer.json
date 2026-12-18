@@ -15,6 +15,7 @@
     "ext-redis": "*",
     "beyondcode/laravel-comments": "^1.4",
     "brick/money": "^0.10",
+    "cweagans/composer-patches": "^2.0",
     "grantholle/laravel-powerschool-auth": "^3.0",
     "grantholle/laravel-timezone": "^1.0",
     "grantholle/powerschool-api": "^4.0",
@@ -55,10 +56,16 @@
     "sort-packages": true,
     "allow-plugins": {
       "composer/package-versions-deprecated": true,
+      "cweagans/composer-patches": true,
       "treeware/plant": false
     }
   },
   "extra": {
+    "patches": {
+      "grantholle/pear-net-url2": {
+        "Use an explicit NUL byte in the OpenID URL encoder for strict PCRE2": "patches/pear-net-url2-pcre2.patch"
+      }
+    },
     "laravel": {
       "dont-discover": []
     }

@@ -1,0 +1,12 @@
+diff --git a/src/Url2.php b/src/Url2.php
+--- a/src/Url2.php
++++ b/src/Url2.php
+@@ -1206,7 +1206,7 @@
+     private function _encodeData($url)
+     {
+         return preg_replace_callback(
+-            '([\x-\x20\x22\x3C\x3E\x7F-\xFF]+)',
++            '([\x00-\x20\x22\x3C\x3E\x7F-\xFF]+)',
+             array($this, '_encodeCallback'), $url
+         );
+     }

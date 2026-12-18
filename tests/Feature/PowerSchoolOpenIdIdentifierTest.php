@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Http\Controllers\Auth\PowerSchoolOpenIdLoginController;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Http\Request;
+use Pear\Net\Url2;
 use Pear\OpenId\Discover\Discover;
 use Pear\OpenId\Discover\DiscoverInterface;
 use Pear\OpenId\Exceptions\OpenIdAssociationException;
@@ -57,6 +58,14 @@ class PowerSchoolOpenIdIdentifierTest extends TestCase
         }
 
         $this->assertSame([], FixtureOpenIdDiscovery::$identifiers);
+    }
+
+    public function test_openid_url_encoder_preserves_escaped_bytes_and_encodes_control_characters(): void
+    {
+        // Both the authorization redirect and the assertion verifier use this encoder.
+        $url = new Url2("https://school.example.org/a\x00 b\"<>\x7f\xff/%2F?key=a+b%20c&d=\x01");
+
+        $this->assertSame('https://school.example.org/a%00%20b%22%3C%3E%7F%FF/%2F?key=a+b%20c&d=%01', $url->getURL());
     }
 
     public function test_valid_identifiers_keep_the_existing_openid_exchange(): void

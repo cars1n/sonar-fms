@@ -8,6 +8,16 @@ Start the managed workspace with `dev-workspace up sonar-fms`. Its PHP 8.6 image
 
 Copy `.env.testing.example` to `.env.testing` for disposable tests. The test database must be named `fms_test`; the suite refreshes it. Run dependency installation, `composer check-platform-reqs`, `npm ci`, `npm run build`, and `vendor/bin/phpunit` inside the workspace. Use test credentials and mocked integrations only.
 
+### Legacy PowerSchool OpenID
+
+Composer applies the locked URL encoder patch on clean installs. Keep Git and Composer plugins available during installation, including with `--no-scripts`. If your local workspace already had `grantholle/pear-net-url2` installed before this patch, run the following once after installing dependencies. Composer otherwise keeps the existing copy of version 4.0.0.
+
+```sh
+dev-workspace composer github-sonar-fms -- reinstall grantholle/pear-net-url2 --no-scripts --prefer-dist
+```
+
+Run the legacy OpenID tests on PCRE2 10.46 when verifying the patch. PCRE2 10.42 accepted the incomplete hexadecimal escape.
+
 ## PDF rendering
 
 The managed local image and CI image install Node.js 22, Puppeteer 25.10, and Chrome/Chromium for Browsershot. Production needs the same Node/Puppeteer setup and a browser executable accessible to `www-data`. Keep browser dependencies in the image or server provisioning; do not install them through application requests.

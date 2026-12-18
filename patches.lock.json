@@ -1,0 +1,17 @@
+{
+    "_hash": "9ef8596bf1407e39d81122076b83d25dd13440300c90348fe1d44af38d561659",
+    "patches": {
+        "grantholle/pear-net-url2": [
+            {
+                "package": "grantholle/pear-net-url2",
+                "description": "Use an explicit NUL byte in the OpenID URL encoder for strict PCRE2",
+                "url": "patches/pear-net-url2-pcre2.patch",
+                "sha256": "8aa420ea1c93c29475c2daae855e12c77fcc035fcee061d308ca286eda14c0d4",
+                "depth": 1,
+                "extra": {
+                    "provenance": "root"
+                }
+            }
+        ]
+    }
+}
